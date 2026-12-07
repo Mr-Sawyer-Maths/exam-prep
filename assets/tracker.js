@@ -99,7 +99,7 @@ var RECENT = COURSE.recent || null;
 // Engine version. Students' progress is kept in the browser under the course id, so a new file with the
 // same id picks up where the old one left off. When this changes, returning students see a short
 // "updated, your progress has carried over" note listing WHATS_NEW.
-var ENGINE_VERSION = '2026-12-04', VERSION_LABEL = '4 Dec 2026 (site)';
+var ENGINE_VERSION = '2026-12-07', VERSION_LABEL = '7 Dec 2026 (site)';
 var WHATS_NEW = COURSE.whatsNew || 'Your tracker now lives on a web page and knows your class: skills switch on as your class is taught them, and your test dates show. New: Ask my AI for practice questions, tick slips (like 3 s.f. or units), record your marks, and a clearer Show my teacher page.';
 var PAPERS = COURSE.papers || {};   // optional: { "<paper key>": { qp: url, ms: url } }, referenced by a ref's "paper" field
 var SK = {}; COURSE.skills.forEach(function (s) { SK[s.id] = s; });
@@ -169,6 +169,8 @@ function reconcile(st) {
   if (st.current) st.current.items = st.current.items.filter(function (it) { return SK[it.id]; }).map(normItem);
   st.log.forEach(function (l) { (l.items || []).forEach(normItem); });
   if (typeof st.showRecent !== 'boolean') delete st.showRecent;   // optional; absent = automatic
+  if (!Array.isArray(st.joined)) delete st.joined;   // classes joined from a class-questions link
+  if (!st.sets || typeof st.sets !== 'object') delete st.sets;
   st.v = 2;
   return st;
 }
@@ -441,7 +443,9 @@ function classPicker() {
         (state.examDate ? ' <button type="button" class="btn quiet" data-action="exam-reset">Use my class’s date</button>' : '') + '<p class="note">Only change this if your exams aren’t with this class (for example, you’re a year ahead).</p></form>'
       : '<p class="note">Exams: ' + esc(fmt(state.examDate || ce.date)) + (state.examDate ? ' (your own date)' : ' (your class’s date)') + ' <button type="button" class="btn quiet inline" data-action="pickexam">Change</button></p>';
   }
-  if (!ui.pickClass) return '<p class="note">Class: ' + (k ? esc(k.name || k.id) : 'none chosen') + ' <button type="button" class="btn quiet inline" data-action="pickclass">Change</button></p>' + exam;
+  var also = (state.joined || []).filter(function (id) { return KLASS[id] && id !== state.classId; }).map(function (id) { return KLASS[id].name || id; });
+  var alsoTxt = also.length ? '<p class="note">Also getting class questions from: ' + esc(also.join(', ')) + ' <button type="button" class="btn quiet inline" data-action="leaveclasses">Stop</button></p>' : '';
+  if (!ui.pickClass) return '<p class="note">Class: ' + (k ? esc(k.name || k.id) : 'none chosen') + ' <button type="button" class="btn quiet inline" data-action="pickclass">Change</button></p>' + alsoTxt + exam;
   return '<form data-form="class" class="classform"><label for="cls">Your class</label> ' + classSelect(state.classId, 'cls') +
     ' <button class="btn primary" type="submit">Save</button> <button type="button" class="btn quiet" data-action="pickclass-cancel">Cancel</button>' +
     '<p class="note">Changing class keeps all your progress. It switches on the skills your new class has been taught.</p></form>';
@@ -681,10 +685,23 @@ window.addEventListener('hashchange', function () { readSetLink(); render(); win
 function go(view) { if (view !== 'set' && /^#set=/.test(location.hash)) { try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } ui.view = view; ui.msg = ''; ui.logging = null; ui.logDraft = null; ui.afterLog = null; ui.confirmFinish = false; ui.showCopy = false; try { window.sessionStorage.setItem(KEY + ':view', view); } catch (e) {} render(); window.scrollTo(0, 0); }
 
 /* ---------- Class question sets ---------- */
-function classSets() {
-  var k = myClass(); if (!k || !k.setData) return [];
-  return (k.sets || []).map(function (x) { return k.setData[x.id]; }).filter(Boolean);
+// A student sees the sets of their class plus any class they've joined from a set link (state.joined).
+function joinedClasses() {
+  var ids = [state && state.classId].concat(state && state.joined || []).filter(Boolean), out = [];
+  ids.forEach(function (id) { if (KLASS[id] && out.indexOf(KLASS[id]) < 0) out.push(KLASS[id]); });
+  return out;
 }
+function classSets() {
+  var out = [];
+  joinedClasses().forEach(function (k) { (k.sets || []).forEach(function (x) { var d = k.setData && k.setData[x.id]; if (d) { d._class = k; out.push(d); } }); });
+  return out;
+}
+function findSet(id) {
+  for (var i = 0; i < CLASSES.length; i++) { var k = CLASSES[i], d = k.setData && k.setData[id]; if (d) { d._class = k; return d; } }
+  return null;
+}
+function inClass(k) { return joinedClasses().indexOf(k) > -1; }
+function setSkills(d, q) { return (q.skills || d.skills || []).filter(function (id) { return SK[id]; }); }
 function setRec(id) { state.sets = state.sets || {}; return (state.sets[id] = state.sets[id] || { q: {} }); }
 function setTotal(q) { return (q.parts || []).reduce(function (a, p) { return a + (+p.marks || 0); }, 0) || +q.marks || 0; }
 function setProgress(d) { var r = (state.sets || {})[d.id], n = (d.questions || []).filter(function (q) { return r && r.q[q.n] && r.q[q.n].done; }).length; return n; }
@@ -695,10 +712,11 @@ function fmtText(t) {
 function untilText(d) { return d.until ? 'On the site until ' + new Date(d.until + 'T00:00:00').toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' }) : ''; }
 function setsBox() {
   var list = classSets(); if (!list.length) return '';
-  return '<div class="coming sets"><h3>Questions from your teacher</h3><ul>' + list.map(function (d) {
+  var names = []; list.forEach(function (d) { var nm = d._class.name || d._class.id; if (names.indexOf(nm) < 0) names.push(nm); });
+  return '<div class="coming sets"><h3>Class questions: ' + esc(names.join(', ')) + '</h3><ul>' + list.map(function (d) {
     var nq = (d.questions || []).length, done = setProgress(d);
     return '<li><a href="#set=' + esc(d.id) + '"><b>' + esc(d.title) + '</b></a> <span class="note">' + plural(nq, 'question') + (done ? ', ' + done + ' done' : '') + '. ' + esc(untilText(d)) + '.</span></li>';
-  }).join('') + '</ul><p class="note">These don’t change your session: come back to it any time.</p></div>';
+  }).join('') + '</ul><p class="note">These don’t change your session: come back to it any time. Rate each question when you’ve done it and it counts as practice for its skills.</p></div>';
 }
 function setQuestionHTML(d, q) {
   var r = setRec(d.id).q[q.n] || {}, open = answersOpen(d), tot = setTotal(q), id = esc(d.id), show = open && (r.done || d.mode === 'assess');
@@ -716,6 +734,12 @@ function setQuestionHTML(d, q) {
       (open ? '' : '<p class="note">Answers come later' + (d.answersFrom ? ', from ' + esc(fmtShort(d.answersFrom)) : '') + '.</p>');
   } else {
     h += '<p><button type="button" class="ref slim" data-action="setdone" data-set="' + id + '" data-q="' + esc(q.n) + '" aria-pressed="' + !!r.done + '"><span class="tick" aria-hidden="true"></span> I’ve done question ' + esc(q.n) + ': show me the answers</button></p>';
+  }
+  if (r.done) {
+    var sks = setSkills(d, q);
+    if (sks.length) h += '<div class="setrate"><p class="rate-q">How did question ' + esc(q.n) + ' go?</p><p class="note">It counts as practice for ' + esc(sks.map(function (id) { return SK[id].name; }).join(' and ')) + '.</p><div class="rate" role="group" aria-label="How did question ' + esc(q.n) + ' go?">' +
+      ['again', 'soon', 'good'].map(function (rt) { return '<button type="button" class="' + rt + '" data-action="setrate" data-set="' + id + '" data-q="' + esc(q.n) + '" data-r="' + rt + '" aria-pressed="' + (r.r === rt) + '"' + (r.r ? ' disabled' : '') + ' data-key="sr-' + id + '-' + esc(q.n) + '-' + rt + '"><b>' + RATING[rt].word + '</b><span>' + RATING[rt].next + '</span></button>'; }).join('') + '</div>' +
+      (r.r ? '<p class="note">Logged in My practice.</p>' : '') + '</div>';
   }
   if (r.done && tot) h += '<div class="mk"><span>My marks</span><span class="frac"><input type="number" min="0" max="' + tot + '" inputmode="numeric" aria-label="Marks scored" value="' + (isNum(r.mk) ? esc(r.mk) : '') + '" data-action="setmark" data-set="' + id + '" data-q="' + esc(q.n) + '" data-key="sm-' + id + '-' + esc(q.n) + '"><span aria-hidden="true">/</span><b>' + tot + '</b></span> <span class="note">optional</span></div>';
   h += '<p class="ai-line"><button type="button" class="btn quiet inline" data-action="set-tutor" data-set="' + id + '" data-q="' + esc(q.n) + '" data-key="st-' + id + '-' + esc(q.n) + '">Prompt for AI to tutor me on this question</button></p>' + aiBox('set-' + q.n);
@@ -738,19 +762,23 @@ function setTutorPrompt(d, q) {
   return lines.join('\n') + (COURSE.aiExtra ? '\n' + COURSE.aiExtra : '');
 }
 function viewSet() {
-  var k = myClass(), d = k && k.setData && k.setData[ui.setId];
+  var d = findSet(ui.setId);
   var back = '<p><button type="button" class="btn quiet" data-action="go" data-view="today">← Back to Today</button></p>';
   if (!d) {
     var owner = CLASSES.filter(function (c) { return (c.sets || []).some(function (x) { return x.id === ui.setId; }); })[0];
-    var why = owner && owner !== k ? 'This set is for ' + esc(owner.name || owner.id) + '. If that’s your class, choose it under “Class” at the bottom of the page.'
-      : owner ? 'This set isn’t on the site at the moment.' : 'This set isn’t on the site any more, or the link is wrong.';
-    return '<div class="start">' + back + '<h2>Questions from your teacher</h2><p>' + why + '</p></div>';
+    return '<div class="start">' + back + '<h2>Class questions</h2><p>' + (owner ? 'These questions aren’t on the site at the moment.' : 'These questions aren’t on the site any more, or the link is wrong.') + '</p></div>';
+  }
+  if (!inClass(d._class)) {
+    var cn = esc(d._class.name || d._class.id);
+    return '<div class="start">' + back + '<h2>' + esc(d.title) + '</h2><p>These are class questions for <b>' + cn + '</b>. Are you part of this class?</p>' +
+      '<button type="button" class="btn primary" data-action="joinclass" data-class="' + esc(d._class.id) + '">Yes, I’m part of ' + cn + '</button>' +
+      '<p class="note">You can be part of more than one class. This only adds its class questions; your skills and session stay as they are.</p></div>';
   }
   var nq = (d.questions || []).length, done = setProgress(d);
   var how = d.mode === 'assess'
     ? 'This set is to check how you’re going. Do it on paper, photograph your working and hand it in on Teams, then tick each question. Answers come later.'
-    : 'Do each question on paper first. When you tick a question, its answers show so you can mark your work.';
-  return '<div class="setview">' + back + '<h2>' + esc(d.title) + '</h2><p class="note">' + esc(untilText(d)) + '. ' + done + ' of ' + plural(nq, 'question') + ' done. Your session isn’t affected.</p>' +
+    : 'Do each question on paper first. When you tick a question, its answers show so you can mark your work. Then rate how it went: it counts as practice for its skills.';
+  return '<div class="setview">' + back + '<p class="kicker">Class questions: ' + esc(d._class.name || d._class.id) + '</p><h2>' + esc(d.title) + '</h2><p class="note">' + esc(untilText(d)) + '. ' + done + ' of ' + plural(nq, 'question') + ' done. Your session isn’t affected.</p>' +
     (d.intro ? '<p>' + fmtText(d.intro) + '</p>' : '') + '<p>' + how + '</p>' +
     (d.questions || []).map(function (q) { return setQuestionHTML(d, q); }).join('') + back + '</div>';
 }
@@ -983,7 +1011,7 @@ function glanceHTML() {
 function teacherSets() {
   var k = myClass(), list = classSets(), rec = state.sets || {};
   if (!list.length) return '';
-  return '<div class="t-sets"><h3>Questions from your teacher</h3><ul>' + list.map(function (d) {
+  return '<div class="t-sets"><h3>Class questions</h3><ul>' + list.map(function (d) {
     var r = rec[d.id] || { q: {} };
     var bits = (d.questions || []).map(function (q) { var x = r.q[q.n]; return 'Q' + q.n + ': ' + (x && x.done ? (d.mode === 'assess' ? 'handed in' : 'done') + (isNum(x.mk) ? ', ' + x.mk + '/' + setTotal(q) : '') : 'not yet'); });
     return '<li><b>' + esc(d.title) + '</b>: ' + esc(bits.join('; ')) + '</li>';
@@ -1264,7 +1292,16 @@ document.addEventListener('click', function (e) {
     case 'ai-close': ui.ai = null; break;
     case 'pickexam': ui.pickExam = true; break;
     case 'setdone': var sr = setRec(b.getAttribute('data-set')), sqn = b.getAttribute('data-q'); var sx = sr.q[sqn] = sr.q[sqn] || {}; if (sx.done) delete sx.done; else sx.done = nowISO(); save(); break;
-    case 'set-tutor': var sk0 = myClass(), sd = sk0 && sk0.setData && sk0.setData[b.getAttribute('data-set')]; var sq = sd && (sd.questions || []).filter(function (q) { return String(q.n) === b.getAttribute('data-q'); })[0];
+    case 'leaveclasses': delete state.joined; save(); break;
+    case 'joinclass': var jc = b.getAttribute('data-class'); state.joined = (state.joined || []).filter(function (x) { return x !== jc; }); if (jc !== state.classId) state.joined.push(jc); save(); break;
+    case 'setrate': var rs = findSet(b.getAttribute('data-set')), rq = b.getAttribute('data-q'), rrec = setRec(b.getAttribute('data-set')).q[rq];
+      var rqq = rs && (rs.questions || []).filter(function (q) { return String(q.n) === rq; })[0];
+      if (rs && rqq && rrec && rrec.done && !rrec.r) {
+        rrec.r = b.getAttribute('data-r');
+        setSkills(rs, rqq).forEach(function (id) { logPractice(id, rrec.r, { other: { cat: 'Class questions', text: rs.title + ', question ' + rq, n: 1, mk: rrec.mk, of: isNum(rrec.mk) ? setTotal(rqq) : undefined } }); });
+        save();
+      } break;
+    case 'set-tutor': var sd = findSet(b.getAttribute('data-set')); var sq = sd && (sd.questions || []).filter(function (q) { return String(q.n) === b.getAttribute('data-q'); })[0];
       if (sq) { askAI('set-' + sq.n, [], 0, null, setTutorPrompt(sd, sq)); ui.focusKey = 'ai-text'; } break;
     case 'exam-cancel': ui.pickExam = false; break;
     case 'exam-reset': delete state.examDate; ui.pickExam = false; save(); break;

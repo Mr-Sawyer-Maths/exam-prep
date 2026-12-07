@@ -1,7 +1,7 @@
 {
  "id": "aisl-2026-28",
  "course": "ib-aisl",
- "name": "Year 12 AI SL (exams May 2028)",
+ "name": "Mr Sawyer 12 AISL",
  "_note": "No student names. 'taught' and 'taughtTopics' switch skills on for the class; dates drive Coming up, test focus and checkpoints.",
  "taught": [
   "num-sf",
@@ -44,7 +44,7 @@
    "id": "stats-exam-style-1",
    "title": "Statistics: two exam-style questions",
    "from": "2026-12-04",
-   "until": "2026-12-20"
+   "until": "2027-01-08"
   }
  ]
 }

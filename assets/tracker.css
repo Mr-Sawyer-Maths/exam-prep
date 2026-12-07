@@ -351,3 +351,5 @@ form.banner.classform p { margin: 0 0 8px; }
 .parts .ans { grid-column: 2; border-left: 3px solid var(--pen); padding: 4px 8px; background: var(--paper, transparent); font-size: 0.95rem; }
 .ref.slim { width: auto; display: inline-flex; gap: 8px; align-items: center; }
 .t-sets { margin: 12px 0; }
+.setview .kicker { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.setrate .rate button[disabled]:not([aria-pressed="true"]) { opacity: 0.45; }
