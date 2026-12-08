@@ -353,3 +353,4 @@ form.banner.classform p { margin: 0 0 8px; }
 .t-sets { margin: 12px 0; }
 .setview .kicker { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
 .setrate .rate button[disabled]:not([aria-pressed="true"]) { opacity: 0.45; }
+.coming.sets { margin: 0 0 16px; }

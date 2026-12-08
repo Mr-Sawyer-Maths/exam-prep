@@ -814,7 +814,7 @@ function viewToday() {
   var cur = state.current;
   if (!cur) return viewStart();
   var rated = cur.items.filter(function (it) { return it.rating; }).length;
-  var html = '<div class="session-head"><h2>Session ' + cur.n + '</h2>' +
+  var html = setsBox() + '<div class="session-head"><h2>Session ' + cur.n + '</h2>' +
     '<p>Do at least one question for each skill, tick what you did, then rate how it went. Started ' + relDay(cur.startedAt) + '. ' + rated + ' of ' + cur.items.length + ' rated.</p>' +
     '<p><button type="button" class="btn" data-action="ai-session" data-key="ai-session">Prompt for AI to generate more questions on this session</button></p>' + aiBox('session') + '</div>';
   html += '<div class="deck">' + cur.items.map(cardHTML).join('') + '</div>';
@@ -860,7 +860,7 @@ function cardHTML(it, idx) {
 }
 
 function viewStart() {
-  var n = state.session, html = '<div class="start">';
+  var n = state.session, html = setsBox() + '<div class="start">';
   if (ui.justDone) {
     var c = ui.justDone.counts;
     html += '<h2>Session ' + ui.justDone.n + ' done</h2><ul class="done-list">' +
@@ -876,7 +876,7 @@ function viewStart() {
     html += '<h2>Ready for session ' + n + '</h2><p>Your last ' + (last.extra ? 'practice' : 'session') + ' was ' + relDay(last.at) + ' (' + fmtDay(last.at) + ').' + dueSummary() + '</p>';
   }
   if (!active().length) html += '<p><b>Every skill is switched off.</b> Go to <button type="button" class="btn quiet" data-action="go" data-view="skills">All skills</button> and switch on the topics you’ve been taught.</p>';
-  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + setsBox() + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + howItWorks();
+  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + howItWorks();
   return html;
 }
 function dueSummary() {
