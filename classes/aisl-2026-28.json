@@ -30,6 +30,7 @@
   {
    "id": "t2-topic-test",
    "date": "2027-01-25",
+   "focusDays": 20,
    "kind": "topic-test",
    "label": "Topic test (Term 2 week 4; exact day set by 11 Jan)",
    "provisional": true
