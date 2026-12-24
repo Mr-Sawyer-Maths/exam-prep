@@ -34,6 +34,18 @@
    "provisional": true
   },
   {
+   "date": "2027-03-15",
+   "kind": "topic-test",
+   "label": "Formal assessment (week of 15 March; day to be confirmed)",
+   "provisional": true
+  },
+  {
+   "date": "2027-05-17",
+   "kind": "end-of-year",
+   "label": "End-of-Year-12 test (week of 17 May; day to be confirmed)",
+   "provisional": true
+  },
+  {
    "date": "2028-05-01",
    "kind": "exam",
    "label": "IB exams (May 2028)"
