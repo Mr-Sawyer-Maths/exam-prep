@@ -4,7 +4,7 @@
 
 1. Stamps every page's links to assets/tracker.js and tracker.css with a version (?v=...), so browsers
    fetch the new engine instead of a cached one.
-2. Writes downloads/<course id>-tracker.html for every course file that isn't a draft: one HTML file with the
+2. Writes downloads/<course id>-tracker.html for every course file that isn't a draft and has a live page: one HTML file with the
    engine, the course and its classes inside, for anyone who can't use the site. Same storage key as the site
    page only within one browser and address, so students move with Download backup, then Restore.
 
@@ -100,6 +100,9 @@ def main():
         c = json.loads(cf.read_text(encoding='utf-8'))
         if c.get('draft'):
             print('skipped draft', cf.name)
+            continue
+        if not any('courses/' + cf.name in p.read_text(encoding='utf-8') for p in ROOT.glob('*/index.html')):
+            print('skipped, no live page yet:', cf.name)
             continue
         print('built', single(cf, ROOT / 'downloads' / (c['id'] + '-tracker.html')).relative_to(ROOT))
     print('engine', VER)

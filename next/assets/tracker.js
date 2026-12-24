@@ -130,12 +130,12 @@ document.title = COURSE.appTitle || 'Retrieval practice';
 /* ---------- Classes ----------
    A class file (classes/<class>.json) holds no names: the skills the class has been taught, and its dates.
    { "id", "course", "name", "taught": [skill ids], "taughtTopics": [topic ids],
-     "dates": [{ "date": "YYYY-MM-DD", "kind": "topic-test" | "end-of-year" | "exam" | "checkpoint", "label", "topics": [topic ids] }] }
+     "dates": [{ "date": "YYYY-MM-DD", "kind": "topic-test" | "end-of-year" | "exam" | "mock" | "checkpoint", "label", "topics": [topic ids] }] }
    A student picks their class once (state.classId; '' = no class). Skills the class file lists are switched on
    for them automatically, once each (state.classOn), so a skill the student switches off stays off. */
 CLASSES = (CLASSES || []).filter(function (k) { return k && k.id && (!k.course || k.course === COURSE.id); });
 var KLASS = {}; CLASSES.forEach(function (k) { KLASS[k.id] = k; });
-var KIND = { 'topic-test': 'Topic test', 'end-of-year': 'End-of-year test', exam: 'Exam', checkpoint: 'Checkpoint' };
+var KIND = { 'topic-test': 'Topic test', 'end-of-year': 'End-of-year test', exam: 'Exam', mock: 'Mock exams', checkpoint: 'Checkpoint' };
 
 /* ---------- Small helpers ---------- */
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -499,7 +499,7 @@ function whenText(ymd) {
   return d + (n === 0 ? ', today' : n === 1 ? ', tomorrow' : n < 15 ? ', in ' + n + ' days' : ', in ' + Math.round(n / 7) + ' weeks');
 }
 function comingUp() {
-  var list = upcoming(['topic-test', 'end-of-year', 'exam']).filter(function (d) { return daysTo(d.date) <= 70; }).slice(0, 3);
+  var list = upcoming(['topic-test', 'end-of-year', 'exam', 'mock']).filter(function (d) { return daysTo(d.date) <= 70; }).slice(0, 3);
   if (!list.length) return '';
   return '<div class="coming"><h3>Coming up for your class</h3><ul>' + list.map(function (d) {
     return '<li><b>' + esc(d.label || KIND[d.kind] || 'Test') + '</b> <span class="note">' + esc(whenText(d.date)) + '</span>' + focusNote(d) + '</li>';
@@ -558,7 +558,7 @@ function whyText(it) {
     if (it.prev === 'again') return { t: 'Back from last time', c: 'again' };
     return { t: 'Back for review', c: 'soon' };
   }
-  if (it.why === 'test') return { t: s.n ? 'For your test' : 'For your test, first time', c: '' };
+  if (it.why === 'test') { var ft = focusTest(), w = ft && ft.kind === 'exam' ? 'For your exams' : 'For your test'; return { t: s.n ? w : w + ', first time', c: '' }; }
   if (it.why === 'early') return { t: 'Early review', c: '' };
   if (it.why === 'chosen') return { t: 'You added this', c: '' };
   if (it.why === 'mix') return { t: s.n ? 'Mixed in' : 'Mixed in, first time', c: '' };
@@ -882,12 +882,21 @@ function header() {
     (state && CLASSES.length && typeof state.classId !== 'string' && ui.view !== 'setup' ? '<form data-form="class" class="banner classform" role="status"><p><b>Which class are you in?</b> Your tracker will switch on the skills your class has been taught and show your test dates.</p><label for="cls0" class="sr">Your class</label>' + classSelect(null, 'cls0') + ' <button class="btn primary" type="submit">Save</button></form>' : '');
 }
 
+// iPads and iPhones: Safari can clear a site's saved data, so suggest the Home Screen icon (which keeps its own copy).
+function iosTip() {
+  var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (!ios || navigator.standalone) return '';
+  return '<details class="how"><summary>Using an iPad or iPhone? Read this</summary><div><p>Open this page in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>, and always open the tracker from that icon.</p>' +
+    '<p>The icon keeps its own saved progress, separate from Safari, so use one or the other. Already started in Safari? Tap <b>Download backup</b> at the bottom of the page first, then open the icon and tap <b>Restore from backup</b>.</p></div></details>';
+}
+
 function viewSetup() {
   return '<div class="start"><h2>Set up your tracker</h2>' +
     '<p>This tracker keeps track of which ' + esc(COURSE.title) + ' skills you’ve practised and when each one should come back. Everything stays in this browser on this device: nothing is sent anywhere.</p>' +
     '<ol><li>Each session gives you ' + CFG.sessionSize + ' skills. You can add more if you have time.</li>' +
     '<li>' + esc(TEXT.doOne) + '</li>' +
     '<li>Rate how it went. Skills you found hard come back sooner.</li></ol>' +
+    iosTip() +
     '<form data-form="setup"><div class="field"><label for="nm">Your name</label><input id="nm" name="nm" autocomplete="name" required maxlength="60"></div>' +
     (CLASSES.length ? '<div class="field"><label for="cl">Your class</label>' + classSelect(null, 'cl') + '</div>' : '') +
     '<button class="btn primary" type="submit">Start tracking</button></form>' +
@@ -977,7 +986,7 @@ function howItWorks() {
     '<li>Skills due for review fill the session first: ones you did poorly on (and ones just taught) before the rest, then the most overdue.</li>' +
     '<li>Every session keeps at least one slot for a skill from the queue, alternating between the skill at the front of the queue and one mixed in at random. The queue starts with ' + esc(CORE) + ' skills, and ' + esc(CORE) + ' skills are more likely to be mixed in.</li>' +
     '<li>Where possible, each skill in a session comes from a different topic.</li>' +
-    (myClass() ? '<li><b>Test focus:</b> it starts ' + Math.round(CFG.focusDays['topic-test'] / 7) + ' weeks before a class test and ' + Math.round(CFG.focusDays['end-of-year'] / 7) + ' weeks before the end-of-year test. Most cards then come from the test’s skills, starting with ones due and ones you’ve practised least, and “did decently” skills come back in ' + CFG.focusGap[0] + '–' + CFG.focusGap[1] + ' sessions. You can turn it off on this page.</li>' : '') +
+    (myClass() ? '<li><b>Test focus:</b> it starts ' + Math.round(CFG.focusDays['topic-test'] / 7) + ' weeks before a class test and ' + Math.round(CFG.focusDays['end-of-year'] / 7) + ' weeks before the end-of-year test' + (CFG.focusDays.exam ? ', and ' + Math.round(CFG.focusDays.exam / 7) + ' weeks before your exams' : '') + '. Most cards then come from the test’s skills, starting with ones due and ones you’ve practised least, and “did decently” skills come back in ' + CFG.focusGap[0] + '–' + CFG.focusGap[1] + ' sessions. You can turn it off on this page.</li>' : '') +
     '<li>Skills your class hasn’t been taught yet are switched off. Switch them on in <b>All skills</b> when your teacher says, one skill or a whole topic at a time, and they’ll come up over the next few sessions.</li>' +
     '<li><b>Switch all on</b> puts any skills you haven’t practised into your queue, ' + esc(CORE) + ' skills first. <b>Switch all off</b> keeps your progress, so nothing is lost.</li>' +
     (RECENT ? '<li>Questions from the newest papers are kept back' + (d ? ' until ' + esc(d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' })) : '') + ', so you still have unseen ones for final revision. Older questions are listed first. You can use the newest ones sooner with the box on the Today page.</li>' : '') +
@@ -1252,7 +1261,7 @@ function downloadCSV() {
 function footer() {
   if (!state) return '';
   var lb = state.lastBackup ? 'Last backup ' + relDay(state.lastBackup) + '.' : 'No backup yet.';
-  return '<footer class="save">' + classPicker() + '<p>Your progress is saved in this browser on this device. Download a backup now and then, and keep it somewhere safe, like your school drive. ' + lb + '</p>' +
+  return '<footer class="save">' + classPicker() + '<p>Your progress is saved in this browser on this device. Download a backup now and then, and keep it somewhere safe, like your school drive. ' + lb + '</p>' + iosTip() +
     '<button type="button" class="btn" data-action="backup">Download backup</button>' +
     '<button type="button" class="btn quiet" data-action="restore">Restore from backup</button>' +
     '<button type="button" class="btn quiet danger" data-action="reset">Start again</button><p class="ver">Tracker version ' + esc(VERSION_LABEL) + '</p></footer>' +
