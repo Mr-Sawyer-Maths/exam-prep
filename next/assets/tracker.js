@@ -1313,7 +1313,7 @@ function paperTries(id) { return ((state.papers || {})[id] || []).slice().sort(f
 function paperQs(p) { var q = p.questions || []; return q.some(function (x) { return (x.skills || []).length; }) ? q : []; }
 function paperLocked(p) {
   var seen = {}, out = [];
-  paperQs(p).forEach(function (q) { var id = (q.skills || [])[0]; if (id && SK[id] && S(id).locked && !seen[id]) { seen[id] = 1; out.push(SK[id].name); } });
+  paperQs(p).forEach(function (q) { var id = (q.skills || [])[0]; if (id && SK[id] && !SK[id].optional && S(id).locked && !seen[id]) { seen[id] = 1; out.push(SK[id].name); } });
   return out;
 }
 function joinNames(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
@@ -1384,11 +1384,11 @@ function savePaper(p, date, score, of, weak) {
   var papers = state.papers = state.papers || {};
   (papers[p.id] = papers[p.id] || []).push({ at: at, s: score, of: of, weak: weak });
   // Main skill of each ticked question (or the skills ticked), in the order ticked, once each.
-  var qs = paperQs(p), ids = [], from = {}, untaught = [];
+  var qs = paperQs(p), ids = [], from = {}, untaught = [], extra = [];
   weak.forEach(function (w) {
     var q = qs.length ? qs.filter(function (x) { return String(x.q) === w; })[0] : null, id = qs.length ? q && (q.skills || [])[0] : w;
     if (!id || !SK[id]) return;
-    if (S(id).locked) { if (untaught.indexOf(id) < 0) untaught.push(id); return; }
+    if (S(id).locked) { var list = SK[id].optional ? extra : untaught; if (list.indexOf(id) < 0) list.push(id); return; }
     if (ids.indexOf(id) < 0) { ids.push(id); from[id] = []; }
     if (qs.length) from[id].push(w);
   });
@@ -1409,6 +1409,7 @@ function savePaper(p, date, score, of, weak) {
   // Names have commas and "and" in them, so the list is separated with semicolons.
   if (ids.length) msg += ' Coming back in your sessions, in this order: ' + name(ids).join('; ') + '.';
   if (untaught.length) msg += ' Switched off until you’ve been taught: ' + name(untaught).join('; ') + '.';
+  if (extra.length) msg += ' Not in your sessions unless you switch it on in All skills: ' + name(extra).join('; ') + '.';
   return msg;
 }
 function allTries() {
