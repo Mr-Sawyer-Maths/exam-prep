@@ -383,3 +383,4 @@ form.banner.classform p { margin: 0 0 8px; }
 .qtick:has(input:checked) { border-color: var(--pen); background: var(--pen-soft); }
 .qtopic { margin-bottom: 6px; }
 .qtopic summary { cursor: pointer; padding: 8px 0; }
+.table-wrap { position: relative; }   /* keeps hidden column headings inside the scrolling box */

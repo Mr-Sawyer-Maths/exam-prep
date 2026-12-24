@@ -590,7 +590,7 @@ function refLinks(r) {
 /* ---------- What was practised ---------- */
 function otherText(o) { return (o.cat || 'Other practice') + (o.text ? ': ' + o.text : '') + ((o.n || 1) > 1 ? ' (×' + o.n + ')' : ''); }
 function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (practice paper)'); return a.join('; '); }
-function qName(q) { return 'Q' + q; }
+function qName(q) { return /^\d/.test(q) ? 'Q' + q : String(q); }   // unit tests are split into named sections
 function marksText(it) { var t = markTotals(it); return t ? t.s + '/' + t.of + ' marks' : ''; }
 function slipsText(it) { return (it.slips || []).map(function (x) { return SLIP[x] ? SLIP[x].short || SLIP[x].label : x; }).join(', '); }
 function extraText(it) { var a = []; if (marksText(it)) a.push(marksText(it)); if (slipsText(it)) a.push('slips: ' + slipsText(it)); return a.join('; '); }
@@ -1269,7 +1269,7 @@ function downloadCSV() {
   var tries = allTries().reverse();
   if (tries.length) {
     lines.push([]); lines.push([PRACTICE_HEADING]); lines.push(['Date', 'Paper', 'Marks scored', 'Marks available', 'Went badly']);
-    tries.forEach(function (x) { lines.push([localDate(x.t.at), x.title, x.t.s, x.t.of, weakText(x.p, x.t)]); });
+    tries.forEach(function (x) { lines.push([localDate(x.t.at), x.title, x.t.g ? 'Grade ' + x.t.s : x.t.s, x.t.g ? '' : x.t.of, weakText(x.p, x.t)]); });
   }
   saveFile('practice-log-' + COURSE.id + '-' + fileStem() + '.csv', '﻿' + lines.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'), 'text/csv;charset=utf-8');
   ui.msg = 'Spreadsheet downloaded. It opens in Excel, Numbers or Google Sheets.';
@@ -1304,21 +1304,25 @@ function render() {
    Whole practice papers (not past exams) that students sit on paper and mark themselves, then log here:
    a score, and ticks for the questions that went badly. The main skill of each ticked question comes back
    as "did poorly", two skills a session. data: papers/<course id>.json, a list of
-   { id, group, title, by, paper, calc, minutes, marks, qp, ms, note, questions: [{ q, marks, skills: [ids] }] }.
+   { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills: [ids], all }] }.
+   grade: true means the student logs a grade from 1 to marks. A question with all: true (a unit test
+   section) brings back every skill listed, not just the first.
    Never rename a paper id: it is what a student's scores are saved under. */
 PRACTICE = (Array.isArray(PRACTICE) ? PRACTICE : []).filter(function (p) { return p && p.id && p.title; });
 var PP = {}; PRACTICE.forEach(function (p) { PP[p.id] = p; });
 var PRACTICE_HEADING = TEXT.practiceHeading || 'Practice papers (not past exams)';
 function paperTries(id) { return ((state.papers || {})[id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }
 function paperQs(p) { var q = p.questions || []; return q.some(function (x) { return (x.skills || []).length; }) ? q : []; }
+// The skills a ticked question brings back.
+function qSkills(q) { var a = (q && q.skills) || []; return q && q.all ? a : a.slice(0, 1); }
 function paperLocked(p) {
   var seen = {}, out = [];
-  paperQs(p).forEach(function (q) { var id = (q.skills || [])[0]; if (id && SK[id] && !SK[id].optional && S(id).locked && !seen[id]) { seen[id] = 1; out.push(SK[id].name); } });
+  paperQs(p).forEach(function (q) { qSkills(q).forEach(function (id) { if (SK[id] && !SK[id].optional && S(id).locked && !seen[id]) { seen[id] = 1; out.push(SK[id].name); } }); });
   return out;
 }
 function joinNames(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
 function pct(t) { return t.of ? t.s / t.of : 0; }
-function scoreText(t) { return t.s + ' out of ' + t.of + (t.of ? ' (' + Math.round(100 * pct(t)) + '%)' : ''); }
+function scoreText(t) { return t.g ? 'grade ' + t.s : t.s + ' out of ' + t.of + (t.of ? ' (' + Math.round(100 * pct(t)) + '%)' : ''); }
 // What a try's ticks mean in words: question numbers, or skill names when the paper isn't split into questions.
 function weakText(p, t) {
   if (!t.weak || !t.weak.length) return '';
@@ -1328,18 +1332,19 @@ function weakText(p, t) {
 function paperLink(url, label) { return url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : ''; }
 function paperHTML(p) {
   var tries = paperTries(p.id), open = ui.paper === p.id, locked = paperLocked(p);
-  var meta = [p.calc === true ? 'Calculator' : p.calc === false ? 'No calculator' : '', p.minutes ? p.minutes + ' minutes' : '', p.marks ? p.marks + ' marks' : ''].filter(Boolean).join(' · ');
+  var meta = [p.calc === true ? 'Calculator' : p.calc === false ? 'No calculator' : '', p.minutes ? p.minutes + ' minutes' : '', p.grade ? 'graded 1 to ' + p.marks : p.marks ? p.marks + ' marks' : ''].filter(Boolean).join(' · ');
   var done = '';
   if (tries.length) {
     var best = tries.slice().sort(function (a, b) { return pct(b) - pct(a); })[0], last = tries[tries.length - 1];
-    done = '<p class="paper-done"><span class="dot good"></span> <b>Done.</b> ' + (tries.length > 1 ? 'Best ' + esc(scoreText(best)) + '. Latest ' + esc(scoreText(last)) : esc(scoreText(last))) + ', ' + esc(fmtShort(last.at)) + '.</p>';
+    var cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
+    done = '<p class="paper-done"><span class="dot good"></span> <b>Done.</b> ' + (tries.length > 1 ? 'Best ' + esc(scoreText(best)) + '. Latest ' + esc(scoreText(last)) : esc(cap(scoreText(last)))) + ', ' + esc(fmtShort(last.at)) + '.</p>';
   }
   return '<li class="paper" id="paper-' + esc(p.id) + '"><h4>' + esc(p.title) + '</h4>' +
     (meta ? '<p class="note">' + esc(meta) + (p.by ? ' · by ' + esc(p.by) : '') + '</p>' : (p.by ? '<p class="note">By ' + esc(p.by) + '</p>' : '')) +
     (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '') +
     (locked.length ? '<p class="note paper-locked">Includes ' + esc(joinNames(locked)) + ', which you haven’t been taught yet.</p>' : '') +
     done +
-    '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') +
+    '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') + paperLink(p.ms2, esc(p.ms2label || 'Second mark scheme')) +
     '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' +
     (open ? paperForm(p) : '') + '</li>';
 }
@@ -1349,24 +1354,25 @@ function paperForm(p) {
     return '<label class="qtick"><input type="checkbox" name="' + name + '" value="' + esc(value) + '"> <span><b>' + esc(label) + '</b>' + (small ? ' <span class="note">' + esc(small) + '</span>' : '') + '</span></label>';
   };
   var ticks = qs.length ? '<div class="qticks">' + qs.map(function (q) {
-      var sk = SK[(q.skills || [])[0]];   // the skill that comes back if this one is ticked
-      return tick('wq', q.q, qName(q.q), [q.marks ? q.marks + ' marks' : '', sk ? sk.name : q.note || ''].filter(Boolean).join(' · '));
+      var names = qSkills(q).map(function (id) { return SK[id] ? SK[id].name : ''; }).filter(Boolean).join('; ');   // what comes back
+      return tick('wq', q.q, qName(q.q), [q.marks ? q.marks + ' marks' : '', names || q.note || ''].filter(Boolean).join(' · '));
     }).join('') + '</div>'
     : '<p class="note">Open a topic and tick the skills that went badly.</p>' + COURSE.topics.map(function (t) {
       return '<details class="qtopic"><summary>' + esc(t.name) + '</summary><div class="qticks">' + COURSE.skills.filter(function (sk) { return sk.topic === t.id && !S(sk.id).locked; }).map(function (sk) { return tick('ws', sk.id, sk.name, ''); }).join('') + '</div></details>';
     }).join('');
   return '<form class="paper-form" data-form="paperlog" data-id="' + esc(p.id) + '">' +
     '<div class="paper-fields"><label><span>Date you did it</span><input type="date" name="date" required value="' + todayISO() + '" max="' + todayISO() + '"></label>' +
+    (p.grade ? '<label><span>Your grade (1 to ' + total + ', from the mark scheme)</span><span class="frac"><input type="number" name="score" required min="1" max="' + total + '" step="1" inputmode="numeric" data-key="ps-' + esc(p.id) + '"><input type="hidden" name="of" value="' + total + '"></span></label></div>' :
     '<label><span>Your score</span><span class="frac"><input type="number" name="score" required min="0"' + (total ? ' max="' + total + '"' : '') + ' step="0.5" inputmode="decimal" data-key="ps-' + esc(p.id) + '"><span aria-hidden="true">/</span>' +
-    (total ? '<b>' + total + '</b><input type="hidden" name="of" value="' + total + '">' : '<input type="number" name="of" required min="1" max="300" inputmode="numeric" aria-label="Out of">') + '</span></label></div>' +
-    '<fieldset><legend>Tick any questions that went badly</legend>' + ticks + '</fieldset>' +
+    (total ? '<b>' + total + '</b><input type="hidden" name="of" value="' + total + '">' : '<input type="number" name="of" required min="1" max="300" inputmode="numeric" aria-label="Out of">') + '</span></label></div>') +
+    '<fieldset><legend>Tick any ' + (qs.length && qs[0].all ? 'sections' : qs.length ? 'questions' : 'skills') + ' that went badly</legend>' + ticks + '</fieldset>' +
     '<button type="submit" class="btn primary">Save</button></form>';
 }
 function viewPapers() {
   var groups = [], by = {};
   PRACTICE.forEach(function (p) { var g = p.group || 'Practice papers'; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(p); });
   return '<p><button type="button" class="btn quiet" data-action="go" data-view="today">← Back to Today</button></p>' +
-    '<div class="t-head"><h2>Practice papers</h2></div><p class="skills-intro">' + (TEXT.papersIntro ? esc(TEXT.papersIntro) : 'These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here. Questions that went badly come back in your sessions.') + '</p>' +
+    '<div class="t-head"><h2>Practice papers</h2></div><p class="skills-intro">' + (TEXT.papersIntro ? esc(TEXT.papersIntro) : 'These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here' + (PRACTICE.some(function (p) { return p.grade; }) ? ' (for a unit test, your grade)' : '') + '. Whatever went badly comes back in your sessions.') + '</p>' +
     '<p class="status" role="status" id="paper-msg">' + esc(ui.msg) + '</p>' +
     groups.map(function (g, i) {
       var list = by[g], did = list.filter(function (p) { return paperTries(p.id).length; }).length;
@@ -1382,15 +1388,17 @@ function paperEntry() {
 function savePaper(p, date, score, of, weak) {
   var at = date === todayISO() ? nowISO() : new Date(date + 'T12:00:00').toISOString();
   var papers = state.papers = state.papers || {};
-  (papers[p.id] = papers[p.id] || []).push({ at: at, s: score, of: of, weak: weak });
+  (papers[p.id] = papers[p.id] || []).push(p.grade ? { at: at, s: score, of: of, weak: weak, g: 1 } : { at: at, s: score, of: of, weak: weak });
   // Main skill of each ticked question (or the skills ticked), in the order ticked, once each.
   var qs = paperQs(p), ids = [], from = {}, untaught = [], extra = [];
   weak.forEach(function (w) {
-    var q = qs.length ? qs.filter(function (x) { return String(x.q) === w; })[0] : null, id = qs.length ? q && (q.skills || [])[0] : w;
-    if (!id || !SK[id]) return;
-    if (S(id).locked) { var list = SK[id].optional ? extra : untaught; if (list.indexOf(id) < 0) list.push(id); return; }
-    if (ids.indexOf(id) < 0) { ids.push(id); from[id] = []; }
-    if (qs.length) from[id].push(w);
+    var q = qs.length ? qs.filter(function (x) { return String(x.q) === w; })[0] : null;
+    (qs.length ? qSkills(q) : [w]).forEach(function (id) {
+      if (!SK[id]) return;
+      if (S(id).locked) { var list = SK[id].optional ? extra : untaught; if (list.indexOf(id) < 0) list.push(id); return; }
+      if (ids.indexOf(id) < 0) { ids.push(id); from[id] = []; }
+      if (qs.length) from[id].push(w);
+    });
   });
   var base = state.current ? state.current.n : state.session - 1;
   ids.forEach(function (id, i) {
@@ -1405,7 +1413,7 @@ function savePaper(p, date, score, of, weak) {
   }) });
   save();
   var name = function (list) { return list.map(function (id) { return SK[id].name; }); };
-  var msg = 'Saved: ' + p.title + ', ' + scoreText({ s: score, of: of }) + '.';
+  var msg = 'Saved: ' + p.title + ', ' + scoreText({ s: score, of: of, g: p.grade }) + '.';
   // Names have commas and "and" in them, so the list is separated with semicolons.
   if (ids.length) msg += ' Coming back in your sessions, in this order: ' + name(ids).join('; ') + '.';
   if (untaught.length) msg += ' Switched off until you’ve been taught: ' + name(untaught).join('; ') + '.';
@@ -1423,7 +1431,7 @@ function paperTable(canDelete) {
   return '<section class="block"><h3>' + esc(PRACTICE_HEADING) + '</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Date</th><th>Paper</th><th class="num">Score</th><th>Went badly</th>' + (canDelete ? '<th><span class="sr">Delete</span></th>' : '') + '</tr></thead><tbody>' +
     list.map(function (x) {
       var key = x.id + '|' + x.t.at, asking = ui.paperDel === key;
-      return '<tr><td class="nowrap">' + esc(fmtDay(x.t.at)) + '</td><td>' + esc(x.title) + '</td><td class="num">' + x.t.s + '/' + x.t.of + '</td><td>' + (esc(weakText(x.p, x.t)) || '<span class="note">Nothing ticked</span>') + '</td>' +
+      return '<tr><td class="nowrap">' + esc(fmtDay(x.t.at)) + '</td><td>' + esc(x.title) + '</td><td class="num">' + (x.t.g ? 'Grade ' + x.t.s : x.t.s + '/' + x.t.of) + '</td><td>' + (esc(weakText(x.p, x.t)) || '<span class="note">Nothing ticked</span>') + '</td>' +
         (canDelete ? '<td>' + (asking ? '<span class="note">Delete this score? The skills it brought back stay as they are.</span> <button type="button" class="btn quiet inline danger" data-action="paperdel-yes" data-id="' + esc(key) + '">Delete</button> <button type="button" class="btn quiet inline" data-action="paperdel" data-id="">Cancel</button>'
           : '<button type="button" class="btn quiet inline" data-action="paperdel" data-id="' + esc(key) + '" aria-label="Delete ' + esc(x.title) + ' score">Delete</button>') + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table></div></section>';
