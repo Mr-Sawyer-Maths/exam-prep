@@ -15,6 +15,7 @@ This README is the technical map. The project's rules and plan live in Matt's te
 | `classes/index.json` | Every class file, by course |
 | `classes/<class>.json` | One class: taught skills and dates. No student names, ever |
 | `downloads/` | Single-file versions for anyone who can't use the site (made by the build) |
+| `next/` | Preview copy of the engine and pages, for Matt to try before students see it. Reads the live course and class files; keeps its own progress (`…:preview`). `?date=YYYY-MM-DD` shows it as if on that date |
 | `tools/build.py` | Stamps the engine version on every page and builds `downloads/` |
 | `tools/simulate.js` | 100-session schedule simulation |
 
@@ -83,9 +84,17 @@ None of these changed the shape of saved data in a way that needs a version bump
 - Each question has "Prompt for AI to tutor me on this question" (hints only while an assess set's answers are closed). Show my teacher lists each set's progress and marks.
 - Our own questions only (Matt's or Claude-made); never IB text.
 
+## Test focus (feature 6, 24 Dec 2026: in `next/`, waiting for Matt)
+
+- Starts 21 days before a `topic-test` and 35 before an `end-of-year` date (`settings.focusDays`, or `focusDays` on one date), and stops by itself after the test. The soonest test wins.
+- What's in the test: `topics` and `skills` on the date. With neither, it's everything the class has been taught.
+- Three of every four cards come from the test (`focusShare`; all of them when the test is everything). Up to half are due reviews, more if they went poorly; the rest are the test's skills practised least since focus began. "Did decently" returns in 2–3 sessions (`focusGap`) for test skills.
+- A student can turn it off per test: `state.focusOff` holds the date's `id`. Give every test date an `id`, and keep it when the day changes. No change to the shape of saved data.
+- To release: copy `next/assets/` over `assets/`, run the build, check, push.
+
 ## Making a change
 
 1. Edit the engine, a course or a class file.
 2. `python3 -I tools/build.py` (stamps `?v=` on every page so browsers fetch the new engine, and rebuilds `downloads/`).
-3. Check: `python3 -I tools/build.py --single courses/<course>.json /tmp/t.html`, then `node tools/simulate.js /tmp/t.html 100` (Playwright; `CHROME=/path/to/chrome` to use an installed browser). Then a browser check at laptop and phone width, light and dark; every link; an upgrade from the previous version with real-looking progress.
+3. Check: `python3 -I tools/build.py --single courses/<course>.json /tmp/t.html`, (add `--next` to test the preview engine), then `node tools/simulate.js /tmp/t.html 100` (Playwright; `CHROME=/path/to/chrome` to use an installed browser). Then a browser check at laptop and phone width, light and dark; every link; an upgrade from the previous version with real-looking progress.
 4. Push to `main`. Pages updates within a few minutes.

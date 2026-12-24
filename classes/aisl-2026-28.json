@@ -28,18 +28,21 @@
  "taughtTopics": [],
  "dates": [
   {
+   "id": "t2-topic-test",
    "date": "2027-01-25",
    "kind": "topic-test",
    "label": "Topic test (Term 2 week 4; exact day set by 11 Jan)",
    "provisional": true
   },
   {
+   "id": "march-assessment",
    "date": "2027-03-15",
    "kind": "topic-test",
    "label": "Formal assessment (week of 15 March; day to be confirmed)",
    "provisional": true
   },
   {
+   "id": "end-of-y12",
    "date": "2027-05-17",
    "kind": "end-of-year",
    "label": "End-of-Year-12 test (week of 17 May; day to be confirmed)",

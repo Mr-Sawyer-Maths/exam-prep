@@ -9,13 +9,20 @@
    page only within one browser and address, so students move with Download backup, then Restore.
 
 Optional: --single COURSE_JSON OUT.html builds one single file (used by the simulation for testing drafts).
+Add --next to build it with the preview engine in next/.
 """
 import hashlib, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 JS = (ROOT / 'assets/tracker.js').read_text(encoding='utf-8')
 CSS = (ROOT / 'assets/tracker.css').read_text(encoding='utf-8')
-VER = re.search(r"ENGINE_VERSION = '([^']+)'", JS).group(1) + '-' + hashlib.sha1((JS + CSS).encode()).hexdigest()[:7]
+
+
+def version(js, css):
+    return re.search(r"ENGINE_VERSION = '([^']+)'", js).group(1) + '-' + hashlib.sha1((js + css).encode()).hexdigest()[:7]
+
+
+VER = version(JS, CSS)
 
 HEAD = '''<!doctype html>
 <html lang="en">
@@ -69,16 +76,26 @@ def single(course_path, out_path):
     return out_path
 
 
-def main():
-    if len(sys.argv) == 4 and sys.argv[1] == '--single':
-        print(single(sys.argv[2], sys.argv[3]))
-        return
-    for page in [ROOT / 'index.html', *ROOT.glob('*/index.html')]:
+def stamp(pages, ver):
+    for page in pages:
         t = page.read_text(encoding='utf-8')
-        t2 = re.sub(r'(assets/tracker\.(?:js|css))\?v=[\w.-]+', r'\1?v=' + VER, t)
+        t2 = re.sub(r'(assets/tracker\.(?:js|css))\?v=[\w.-]+', r'\1?v=' + ver, t)
         if t2 != t:
             page.write_text(t2, encoding='utf-8')
             print('stamped', page.relative_to(ROOT))
+
+
+def main():
+    global JS, CSS
+    if '--next' in sys.argv:   # with --single: use the engine in next/ instead of the live one
+        sys.argv.remove('--next')
+        JS, CSS = [(ROOT / 'next/assets' / f).read_text(encoding='utf-8') for f in ('tracker.js', 'tracker.css')]
+    if len(sys.argv) == 4 and sys.argv[1] == '--single':
+        print(single(sys.argv[2], sys.argv[3]))
+        return
+    stamp([ROOT / 'index.html', *(p for p in ROOT.glob('*/index.html') if p.parent.name != 'next')], VER)
+    if (ROOT / 'next/assets').is_dir():
+        stamp(ROOT.glob('next/**/index.html'), version(*[(ROOT / 'next/assets' / f).read_text(encoding='utf-8') for f in ('tracker.js', 'tracker.css')]))
     for cf in sorted((ROOT / 'courses').glob('*.json')):
         c = json.loads(cf.read_text(encoding='utf-8'))
         if c.get('draft'):
