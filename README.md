@@ -14,6 +14,7 @@ This README is the technical map. The project's rules and plan live in Matt's te
 | `courses/<course>.json` | One course: topics, skills, question references, settings |
 | `classes/index.json` | Every class file, by course |
 | `classes/<class>.json` | One class: taught skills and dates. No student names, ever |
+| `papers/<course id>.json` | Whole papers a student can log (links, totals, question to skill). No question text |
 | `downloads/` | Single-file versions for anyone who can't use the site (made by the build) |
 | `next/` | Preview copy of the engine and pages, for Matt to try before students see it. Reads the live course and class files; keeps its own progress (`…:preview`). `?date=YYYY-MM-DD` shows it as if on that date |
 | `tools/build.py` | Stamps the engine version on every page and builds `downloads/` |
@@ -91,6 +92,14 @@ None of these changed the shape of saved data in a way that needs a version bump
 - Three of every four cards come from the test (`focusShare`; all of them when the test is everything). Up to half are due reviews, more if they went poorly; the rest are the test's skills practised least since focus began. "Did decently" returns in 2–3 sessions (`focusGap`) for test skills.
 - A student can turn it off per test: `state.focusOff` holds the date's `id`. Give every test date an `id`, and keep it when the day changes. No change to the shape of saved data.
 - To release: copy `next/assets/` over `assets/`, run the build, check, push.
+
+## Practice papers (24 Dec 2026: in `next/`, waiting for Matt)
+
+- A page with `data-papers` shows a "Practice papers" button on Today. The list comes from `papers/<course id>.json`: `{ id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills, all }] }`.
+- A student logs a score and ticks what went badly. The ticked question's main skill (every skill if `all`) is rated "did poorly" and comes back, at most two per session.
+- `grade: true` (AA HL unit tests) asks for a grade from 1 to 7 in place of a score, and `q` is a section name. With no `questions`, the student ticks skills.
+- Saved as `state.papers`, an optional field. Paper ids are never renamed.
+- AA HL's list is built by the hub's `exam-prep/aahl-build/papers.py`; 0606's by `exam-prep/0606-build/build.py`.
 
 ## Making a change
 
