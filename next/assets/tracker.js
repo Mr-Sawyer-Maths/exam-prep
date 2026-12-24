@@ -2,6 +2,7 @@
    One engine for every course. A page gives it a course file and the class files, either:
    - on the site: <div id="app" data-course="../courses/ib-aisl.json" data-classes="../classes/index.json">
    - in a single downloadable file: <script type="application/json" id="course"> and <script type="application/json" id="classes">.
+   A course with practice papers adds data-papers="../papers/<course id>.json" (or <script type="application/json" id="practice">).
    Progress is kept in the browser under 'retrieval-tracker:<course id>' (never rename a course id or a skill id).
    Never call localStorage.clear(): this site shares its web address (and so its storage) with the Years 7–9 site. */
 (function () {
@@ -45,7 +46,9 @@ function failed(msg) {
 function boot() {
   var app = document.getElementById('app');
   var course = embedded('course'), classes = embedded('classes');
-  if (course) { start(course, classes || []); return; }
+  if (course) { start(course, classes || [], embedded('practice') || []); return; }
+  var pUrl = app.getAttribute('data-papers');
+  var practice = pUrl ? getJSON(pUrl).catch(function () { return []; }) : Promise.resolve([]);
   var cUrl = app.getAttribute('data-course'), kUrl = app.getAttribute('data-classes');
   if (!cUrl) { failed('This page has no course set.'); return; }
   Promise.all([getJSON(cUrl), kUrl ? getJSON(kUrl).catch(function () { return { classes: [] }; }) : { classes: [] }]).then(function (res) {
@@ -53,7 +56,7 @@ function boot() {
     var base = kUrl ? new URL(kUrl, location.href).href : location.href;
     return Promise.all(list.map(function (k) {
       return getJSON(new URL(k.file, base).href).then(function (d) { d.id = d.id || k.id; return loadSets(d, base); }, function () { return null; });
-    })).then(function (ks) { start(c, ks.filter(Boolean)); });
+    })).then(function (ks) { return practice.then(function (ps) { start(c, ks.filter(Boolean), ps); }); });
   }).catch(function (e) { failed('The course file didn’t load (' + String(e.message || e) + ').'); });
 }
 // Class question sets: listed in the class file ("sets"), one file each in sets/<class id>/<set id>.json.
@@ -67,7 +70,7 @@ function loadSets(k, base) {
     return getJSON(url).then(function (d) { d.id = x.id; d.until = d.until || x.until; d._url = url; k.setData[x.id] = d; }, function () {});
   })).then(function () { return k; });
 }
-function start(COURSE, CLASSES) {
+function start(COURSE, CLASSES, PRACTICE) {
 
 /* ---------- Course and settings ---------- */
 var CFG = Object.assign({
@@ -183,6 +186,7 @@ function reconcile(st) {
   if (!Array.isArray(st.joined)) delete st.joined;   // classes joined from a class-questions link
   if (!Array.isArray(st.focusOff)) delete st.focusOff;   // tests the student turned test focus off for
   if (!st.sets || typeof st.sets !== 'object') delete st.sets;
+  if (!st.papers || typeof st.papers !== 'object') delete st.papers;   // practice papers logged: { paperId: [{ at, s, of, weak }] }
   st.v = 2;
   return st;
 }
@@ -584,11 +588,12 @@ function refLinks(r) {
 }
 /* ---------- What was practised ---------- */
 function otherText(o) { return (o.cat || 'Other practice') + (o.text ? ': ' + o.text : '') + ((o.n || 1) > 1 ? ' (×' + o.n + ')' : ''); }
-function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); return a.join('; '); }
+function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (practice paper)'); return a.join('; '); }
+function qName(q) { return 'Q' + q; }
 function marksText(it) { var t = markTotals(it); return t ? t.s + '/' + t.of + ' marks' : ''; }
 function slipsText(it) { return (it.slips || []).map(function (x) { return SLIP[x] ? SLIP[x].short || SLIP[x].label : x; }).join(', '); }
 function extraText(it) { var a = []; if (marksText(it)) a.push(marksText(it)); if (slipsText(it)) a.push('slips: ' + slipsText(it)); return a.join('; '); }
-function qCount(it) { return (it.refs ? it.refs.length : 0) + (it.other ? Math.max(1, +it.other.n || 1) : 0); }
+function qCount(it) { return (it.refs ? it.refs.length : 0) + (it.other ? Math.max(1, +it.other.n || 1) : 0) + (it.paper ? it.paper.q.length : 0); }
 function fmtShort(iso) { return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }); }
 // Questions from the tracker's list that this student has already ticked for a skill: { questionId: date last done }.
 function doneRefs(id) {
@@ -602,7 +607,7 @@ function allRows() {
   state.log.forEach(function (l) {
     l.items.forEach(function (it) {
       var sk = SK[it.id]; if (!sk) return;
-      rows.push({ at: l.at, where: l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
+      rows.push({ at: l.at, where: l.paper ? 'Practice paper' : l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
     });
   });
   return rows.reverse();
@@ -762,12 +767,12 @@ function suggestAfter(id, it) {
 
 /* ---------- UI state ---------- */
 var ui = { view: state ? 'today' : 'setup', msg: '', confirmFinish: false, justDone: null, confirmRestore: null, confirmReset: false, showCopy: false, lastRated: null, filter: 'all', recTopic: '' };
-try { var v = window.sessionStorage.getItem(KEY + ':view'); if (v && state && /^(today|skills|record|teacher)$/.test(v)) ui.view = v; } catch (e) {}
+try { var v = window.sessionStorage.getItem(KEY + ':view'); if (v && state && /^(today|skills|record|teacher|papers)$/.test(v)) ui.view = v; } catch (e) {}
 if (state && myClass()) { var news0 = applyClass(false); if (news0.length) ui.classNews = news0; }
 function readSetLink() { var m = /^#set=([\w-]+)/.exec(location.hash || ''); if (m) { ui.setId = m[1]; if (state) ui.view = 'set'; } }
 readSetLink();
 window.addEventListener('hashchange', function () { readSetLink(); render(); window.scrollTo(0, 0); });
-function go(view) { if (view !== 'set' && /^#set=/.test(location.hash)) { try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } ui.view = view; ui.msg = ''; ui.logging = null; ui.logDraft = null; ui.afterLog = null; ui.confirmFinish = false; ui.showCopy = false; try { window.sessionStorage.setItem(KEY + ':view', view); } catch (e) {} render(); window.scrollTo(0, 0); }
+function go(view) { if (view !== 'set' && /^#set=/.test(location.hash)) { try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } ui.view = view; ui.msg = ''; ui.logging = null; ui.logDraft = null; ui.afterLog = null; ui.confirmFinish = false; ui.showCopy = false; ui.paper = null; ui.paperDel = null; try { window.sessionStorage.setItem(KEY + ':view', view); } catch (e) {} render(); window.scrollTo(0, 0); }
 
 /* ---------- Class question sets ---------- */
 // A student sees the sets of their class plus any class they've joined from a set link (state.joined).
@@ -926,7 +931,7 @@ function viewToday() {
       '<button type="button" class="btn" data-action="finish-cancel">Keep going</button><button type="button" class="btn primary" data-action="finish-yes">Finish anyway</button></div>';
   }
   html += recentBox();
-  html += '<p class="status" role="status">' + esc(ui.msg) + '</p>' + howItWorks();
+  html += '<p class="status" role="status">' + esc(ui.msg) + '</p>' + paperEntry() + howItWorks();
   return html;
 }
 
@@ -970,7 +975,7 @@ function viewStart() {
     html += '<h2>Ready for session ' + n + '</h2><p>Your last ' + (last.extra ? 'practice' : 'session') + ' was ' + relDay(last.at) + ' (' + fmtDay(last.at) + ').' + dueSummary() + '</p>';
   }
   if (!active().length) html += '<p><b>Every skill is switched off.</b> Go to <button type="button" class="btn quiet" data-action="go" data-view="skills">All skills</button> and switch on the topics you’ve been taught.</p>';
-  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + howItWorks();
+  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + paperEntry() + howItWorks();
   return html;
 }
 function dueSummary() {
@@ -1113,12 +1118,12 @@ function teacherSets() {
   }).join('') + '</ul></div>';
 }
 function viewTeacher() {
-  var log = sessionsOnly(), name = esc(state.name), extras = state.log.filter(function (l) { return l.extra && daysAgo(l.at) < 14; }).length;
+  var log = sessionsOnly(), name = esc(state.name), extras = state.log.filter(function (l) { return l.extra && !l.paper && daysAgo(l.at) < 14; }).length;
   var last = log[log.length - 1];
   var recent = log.filter(function (l) { return daysAgo(l.at) < 14; }).length;
   var practised = COURSE.skills.filter(function (s) { return S(s.id).n; }).length;
   var taught = active().length;
-  var html = '<div class="t-head"><h2>' + name + '’s practice record</h2></div>' + glanceHTML() + teacherSets() + '<h3 class="detail-h">The detail</h3>';
+  var html = '<div class="t-head"><h2>' + name + '’s practice record</h2></div>' + glanceHTML() + teacherSets() + paperTable(false) + '<h3 class="detail-h">The detail</h3>';
   if (!log.length) {
     html += '<p class="t-lede">No sessions finished yet.' + (state.current ? ' Session 1 is in progress.' : '') + '</p>';
   } else {
@@ -1144,7 +1149,7 @@ function viewTeacher() {
 
   var full = state.log;
   html += '<section class="block"><h3>Practice log</h3>' + (full.length ? '<div class="log">' + full.slice().reverse().slice(0, ui.allLog ? full.length : 15).map(function (l) {
-    return '<div class="entry"><h4>' + (l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
+    return '<div class="entry"><h4>' + (l.paper ? 'From a practice paper' : l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
       var sk = SK[it.id]; if (!sk) return '';
       return '<li><span class="dot ' + (it.r || '') + '"></span>' + esc(sk.name) + ': ' + (it.r ? esc(RATING[it.r].word.toLowerCase()) : 'skipped') + (whatText(it) ? ' <span class="q">' + esc(whatText(it)) + '</span>' : '') + (extraText(it) ? ' <span class="q">' + esc(extraText(it)) + '</span>' : '') + '</li>';
     }).join('') + '</ul></div>';
@@ -1160,7 +1165,8 @@ function viewTeacher() {
 function summaryText() {
   var log = sessionsOnly(), lines = [];
   lines.push(state.name + ', ' + COURSE.title + ' retrieval practice');
-  if (!log.length) { lines.push('No sessions finished yet.'); return lines.join('\n'); }
+  var tries = allTries(), paperLines = tries.length ? ['', PRACTICE_HEADING + ':'].concat(tries.slice(0, 12).map(function (x) { var w = weakText(x.p, x.t); return '- ' + x.title + ': ' + scoreText(x.t) + ', ' + fmtDay(x.t.at) + (w ? '; went badly: ' + w : ''); })) : [];
+  if (!log.length) { lines.push('No sessions finished yet.'); return lines.concat(paperLines).join('\n'); }
   var last = log[log.length - 1];
   var recent = log.filter(function (l) { return daysAgo(l.at) < 14; }).length;
   lines.push(plural(log.length, 'session') + ' finished, last on ' + fmtDay(last.at, true) + ' (' + recent + ' in the last 14 days).');
@@ -1168,7 +1174,7 @@ function summaryText() {
   lines.push('');
   lines.push('Last session (' + last.n + '):');
   last.items.forEach(function (it) { var sk = SK[it.id]; if (sk) lines.push('- ' + sk.name + ': ' + (it.r ? RATING[it.r].word.toLowerCase() : 'skipped') + (whatText(it) ? ' (' + whatText(it) + ')' : '') + (extraText(it) ? ' [' + extraText(it) + ']' : '')); });
-  var ex = state.log.filter(function (l) { return l.extra && daysAgo(l.at) < 14; });
+  var ex = state.log.filter(function (l) { return l.extra && !l.paper && daysAgo(l.at) < 14; });
   if (ex.length) { lines.push(''); lines.push('Extra practice logged in the last 14 days:'); ex.forEach(function (l) { var it = l.items[0], sk = SK[it.id]; if (sk) lines.push('- ' + sk.name + ': ' + RATING[it.r].word.toLowerCase() + ' (' + fmtDay(l.at) + (whatText(it) ? '; ' + whatText(it) : '') + ')'); }); }
   var well = COURSE.skills.filter(function (s) { return goingWell(s.id); }).sort(keyFirst);
   var weak = COURSE.skills.filter(function (s) { return weakReason(s.id); }).sort(keyFirst);
@@ -1177,7 +1183,7 @@ function summaryText() {
   lines.push('Going well: ' + (well.length ? well.map(function (s) { return s.name; }).join('; ') : 'none yet'));
   lines.push('Needs more practice: ' + (weak.length ? weak.map(function (s) { return s.name + ' (' + weakReason(s.id) + ')'; }).join('; ') : 'none'));
   lines.push('Slips ' + windowText() + ': ' + (slips.length ? slips.map(function (x) { return x.short + ' ×' + x.n; }).join(', ') : 'none ticked'));
-  return lines.join('\n');
+  return lines.concat(paperLines).join('\n');
 }
 function questions14() { return allRows().filter(function (x) { return daysAgo(x.at) < 14; }).reduce(function (a, x) { return a + x.q; }, 0); }
 
@@ -1185,7 +1191,7 @@ function questions14() { return allRows().filter(function (x) { return daysAgo(x
 function viewRecord() {
   var rows = allRows();
   var html = '<div class="t-head"><h2>My practice</h2></div><p class="skills-intro">Everything you’ve practised, from sessions and from practice you logged yourself. Download it as a spreadsheet to keep, or to share with your teacher.</p>';
-  if (!rows.length) return html + '<p class="empty">Nothing here yet. Finish a session, or log some practice in All skills, and it’ll show up here.</p>';
+  if (!rows.length && !allTries().length) return html + '<p class="empty">Nothing here yet. Finish a session, or log some practice in All skills, and it’ll show up here.</p>';
   var sum = function (list) { return list.reduce(function (a, x) { return a + x.q; }, 0); };
   var recent = rows.filter(function (x) { return daysAgo(x.at) < 14; });
   var practised = COURSE.skills.filter(function (s) { return S(s.id).n; }).length;
@@ -1220,6 +1226,7 @@ function viewRecord() {
     html += '<section class="block"><h3>Slips</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Slip</th><th class="num">' + esc(windowText().replace(/^./, function (c) { return c.toUpperCase(); })) + '</th><th class="num">All time</th></tr></thead><tbody>' +
       allSlips.map(function (x) { return '<tr><td>' + esc(x.label) + '</td><td class="num">' + (month[x.id] || 0) + '</td><td class="num">' + x.n + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
   }
+  html += paperTable(true);
   var shown = rows.filter(function (x) { return !ui.recTopic || x.sk.topic === ui.recTopic; });
   html += '<section class="block"><h3>Every entry</h3><div class="rec-tools"><label>Topic <select data-action="rectopic"><option value="">All topics</option>' +
     COURSE.topics.map(function (t) { return '<option value="' + esc(t.id) + '"' + (ui.recTopic === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select></label>' +
@@ -1254,6 +1261,11 @@ function downloadCSV() {
       x.it.refs.join('; '), o ? (o.cat || 'Other') : '', o ? o.text : '', o ? (o.n || 1) : '', x.q,
       markTotals(x.it) ? markTotals(x.it).s : '', markTotals(x.it) ? markTotals(x.it).of : '', slipsText(x.it)]);
   });
+  var tries = allTries().reverse();
+  if (tries.length) {
+    lines.push([]); lines.push([PRACTICE_HEADING]); lines.push(['Date', 'Paper', 'Marks scored', 'Marks available', 'Went badly']);
+    tries.forEach(function (x) { lines.push([localDate(x.t.at), x.title, x.t.s, x.t.of, weakText(x.p, x.t)]); });
+  }
   saveFile('practice-log-' + COURSE.id + '-' + fileStem() + '.csv', '﻿' + lines.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'), 'text/csv;charset=utf-8');
   ui.msg = 'Spreadsheet downloaded. It opens in Excel, Numbers or Google Sheets.';
 }
@@ -1276,11 +1288,139 @@ function restoreConfirm() {
 
 function render() {
   var keep = document.activeElement && document.activeElement.getAttribute('data-key');
-  var body = ui.view === 'setup' || !state ? viewSetup() : ui.view === 'set' ? viewSet() : ui.view === 'skills' ? viewSkills() : ui.view === 'record' ? viewRecord() : ui.view === 'teacher' ? viewTeacher() : viewToday();
+  var body = ui.view === 'setup' || !state ? viewSetup() : ui.view === 'set' ? viewSet() : ui.view === 'skills' ? viewSkills() : ui.view === 'record' ? viewRecord() : ui.view === 'teacher' ? viewTeacher() : ui.view === 'papers' ? viewPapers() : viewToday();
   document.getElementById('app').innerHTML = header() + '<main>' + body + '</main>' + footer();
   if (ui.focusKey) { keep = null; var f = document.querySelector('[data-key="' + ui.focusKey + '"]'); ui.focusKey = null; if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } }
   if (keep) { var el = document.querySelector('[data-key="' + keep + '"]'); if (el) el.focus(); }
   ui.lastRated = null;
+}
+
+/* ---------- Practice papers ----------
+   Whole practice papers (not past exams) that students sit on paper and mark themselves, then log here:
+   a score, and ticks for the questions that went badly. The main skill of each ticked question comes back
+   as "did poorly", two skills a session. data: papers/<course id>.json, a list of
+   { id, group, title, by, paper, calc, minutes, marks, qp, ms, note, questions: [{ q, marks, skills: [ids] }] }.
+   Never rename a paper id: it is what a student's scores are saved under. */
+PRACTICE = (Array.isArray(PRACTICE) ? PRACTICE : []).filter(function (p) { return p && p.id && p.title; });
+var PP = {}; PRACTICE.forEach(function (p) { PP[p.id] = p; });
+var PRACTICE_HEADING = TEXT.practiceHeading || 'Practice papers (not past exams)';
+function paperTries(id) { return ((state.papers || {})[id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }
+function paperQs(p) { var q = p.questions || []; return q.some(function (x) { return (x.skills || []).length; }) ? q : []; }
+function paperLocked(p) {
+  var seen = {}, out = [];
+  paperQs(p).forEach(function (q) { var id = (q.skills || [])[0]; if (id && SK[id] && S(id).locked && !seen[id]) { seen[id] = 1; out.push(SK[id].name); } });
+  return out;
+}
+function joinNames(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+function pct(t) { return t.of ? t.s / t.of : 0; }
+function scoreText(t) { return t.s + ' out of ' + t.of + (t.of ? ' (' + Math.round(100 * pct(t)) + '%)' : ''); }
+// What a try's ticks mean in words: question numbers, or skill names when the paper isn't split into questions.
+function weakText(p, t) {
+  if (!t.weak || !t.weak.length) return '';
+  if (p && paperQs(p).length) return t.weak.map(qName).join(', ');
+  return t.weak.map(function (id) { return SK[id] ? SK[id].name : id; }).join(', ');
+}
+function paperLink(url, label) { return url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : ''; }
+function paperHTML(p) {
+  var tries = paperTries(p.id), open = ui.paper === p.id, locked = paperLocked(p);
+  var meta = [p.calc === true ? 'Calculator' : p.calc === false ? 'No calculator' : '', p.minutes ? p.minutes + ' minutes' : '', p.marks ? p.marks + ' marks' : ''].filter(Boolean).join(' · ');
+  var done = '';
+  if (tries.length) {
+    var best = tries.slice().sort(function (a, b) { return pct(b) - pct(a); })[0], last = tries[tries.length - 1];
+    done = '<p class="paper-done"><span class="dot good"></span> <b>Done.</b> ' + (tries.length > 1 ? 'Best ' + esc(scoreText(best)) + '. Latest ' + esc(scoreText(last)) : esc(scoreText(last))) + ', ' + esc(fmtShort(last.at)) + '.</p>';
+  }
+  return '<li class="paper" id="paper-' + esc(p.id) + '"><h4>' + esc(p.title) + '</h4>' +
+    (meta ? '<p class="note">' + esc(meta) + (p.by ? ' · by ' + esc(p.by) : '') + '</p>' : (p.by ? '<p class="note">By ' + esc(p.by) + '</p>' : '')) +
+    (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '') +
+    (locked.length ? '<p class="note paper-locked">Includes ' + esc(joinNames(locked)) + ', which you haven’t been taught yet.</p>' : '') +
+    done +
+    '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') +
+    '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' +
+    (open ? paperForm(p) : '') + '</li>';
+}
+function paperForm(p) {
+  var qs = paperQs(p), total = p.marks || '';
+  var tick = function (name, value, label, small) {
+    return '<label class="qtick"><input type="checkbox" name="' + name + '" value="' + esc(value) + '"> <span><b>' + esc(label) + '</b>' + (small ? ' <span class="note">' + esc(small) + '</span>' : '') + '</span></label>';
+  };
+  var ticks = qs.length ? '<div class="qticks">' + qs.map(function (q) {
+      var sk = SK[(q.skills || [])[0]];   // the skill that comes back if this one is ticked
+      return tick('wq', q.q, qName(q.q), (q.marks ? q.marks + ' marks' : '') + (sk ? (q.marks ? ' · ' : '') + sk.name : ''));
+    }).join('') + '</div>'
+    : '<p class="note">Open a topic and tick the skills that went badly.</p>' + COURSE.topics.map(function (t) {
+      return '<details class="qtopic"><summary>' + esc(t.name) + '</summary><div class="qticks">' + COURSE.skills.filter(function (sk) { return sk.topic === t.id && !S(sk.id).locked; }).map(function (sk) { return tick('ws', sk.id, sk.name, ''); }).join('') + '</div></details>';
+    }).join('');
+  return '<form class="paper-form" data-form="paperlog" data-id="' + esc(p.id) + '">' +
+    '<div class="paper-fields"><label><span>Date you did it</span><input type="date" name="date" required value="' + todayISO() + '" max="' + todayISO() + '"></label>' +
+    '<label><span>Your score</span><span class="frac"><input type="number" name="score" required min="0"' + (total ? ' max="' + total + '"' : '') + ' step="0.5" inputmode="decimal" data-key="ps-' + esc(p.id) + '"><span aria-hidden="true">/</span>' +
+    (total ? '<b>' + total + '</b><input type="hidden" name="of" value="' + total + '">' : '<input type="number" name="of" required min="1" max="300" inputmode="numeric" aria-label="Out of">') + '</span></label></div>' +
+    '<fieldset><legend>Tick any questions that went badly</legend>' + ticks + '</fieldset>' +
+    '<button type="submit" class="btn primary">Save</button></form>';
+}
+function viewPapers() {
+  var groups = [], by = {};
+  PRACTICE.forEach(function (p) { var g = p.group || 'Practice papers'; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(p); });
+  return '<p><button type="button" class="btn quiet" data-action="go" data-view="today">← Back to Today</button></p>' +
+    '<div class="t-head"><h2>Practice papers</h2></div><p class="skills-intro">These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here. Questions that went badly come back in your sessions.</p>' +
+    '<p class="status" role="status" id="paper-msg">' + esc(ui.msg) + '</p>' +
+    groups.map(function (g, i) {
+      var list = by[g], did = list.filter(function (p) { return paperTries(p.id).length; }).length;
+      var open = ui.groups && g in ui.groups ? ui.groups[g] : (i === 0 || list.some(function (p) { return p.id === ui.paper; }));
+      return '<details class="pgroup" data-group="' + esc(g) + '"' + (open ? ' open' : '') + '><summary>' + esc(g) + ' <span class="note">' + plural(list.length, 'paper') + (did ? ', ' + did + ' done' : '') + '</span></summary><ul class="papers">' + list.map(paperHTML).join('') + '</ul></details>';
+    }).join('');
+}
+// The one way in from Today.
+function paperEntry() {
+  if (!PRACTICE.length) return '';
+  return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Practice papers</button> <span class="note">Done a whole practice paper or unit test? Log it here.</span></div>';
+}
+function savePaper(p, date, score, of, weak) {
+  var at = date === todayISO() ? nowISO() : new Date(date + 'T12:00:00').toISOString();
+  var papers = state.papers = state.papers || {};
+  (papers[p.id] = papers[p.id] || []).push({ at: at, s: score, of: of, weak: weak });
+  // Main skill of each ticked question (or the skills ticked), in the order ticked, once each.
+  var qs = paperQs(p), ids = [], from = {}, untaught = [];
+  weak.forEach(function (w) {
+    var q = qs.length ? qs.filter(function (x) { return String(x.q) === w; })[0] : null, id = qs.length ? q && (q.skills || [])[0] : w;
+    if (!id || !SK[id]) return;
+    if (S(id).locked) { if (untaught.indexOf(id) < 0) untaught.push(id); return; }
+    if (ids.indexOf(id) < 0) { ids.push(id); from[id] = []; }
+    if (qs.length) from[id].push(w);
+  });
+  var base = state.current ? state.current.n : state.session - 1;
+  ids.forEach(function (id, i) {
+    var sk = S(id), due = base + 1 + Math.floor(i / 2);
+    sk.due = sk.st === 'review' && sk.due != null && sk.due < due ? sk.due : due;
+    sk.st = 'review'; sk.last = { n: base, r: 'again', at: at }; sk.n = (sk.n || 0) + 1;
+  });
+  if (ids.length) state.log.push({ n: base, at: at, extra: true, paper: p.id, items: ids.map(function (id) {
+    var it = { id: id, why: 'paper', r: 'again', refs: [], other: null, slips: [], marks: {} };
+    if (from[id].length) it.paper = { t: p.title, q: from[id] }; else it.other = { cat: '', text: p.title + ' (practice paper)', n: 1 };
+    return it;
+  }) });
+  save();
+  var name = function (list) { return list.map(function (id) { return SK[id].name; }); };
+  var msg = 'Saved: ' + p.title + ', ' + scoreText({ s: score, of: of }) + '.';
+  // Names have commas and "and" in them, so the list is separated with semicolons.
+  if (ids.length) msg += ' Coming back in your sessions, in this order: ' + name(ids).join('; ') + '.';
+  if (untaught.length) msg += ' Switched off until you’ve been taught: ' + name(untaught).join('; ') + '.';
+  return msg;
+}
+function allTries() {
+  var out = [];
+  Object.keys(state.papers || {}).forEach(function (id) { (state.papers[id] || []).forEach(function (t) { out.push({ id: id, p: PP[id], title: PP[id] ? PP[id].title : id, t: t }); }); });
+  return out.sort(function (a, b) { return a.t.at < b.t.at ? 1 : -1; });
+}
+// Table for My practice (with delete) and Show my teacher (without).
+function paperTable(canDelete) {
+  var list = allTries(); if (!list.length) return '';
+  return '<section class="block"><h3>' + esc(PRACTICE_HEADING) + '</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Date</th><th>Paper</th><th class="num">Score</th><th>Went badly</th>' + (canDelete ? '<th><span class="sr">Delete</span></th>' : '') + '</tr></thead><tbody>' +
+    list.map(function (x) {
+      var key = x.id + '|' + x.t.at, asking = ui.paperDel === key;
+      return '<tr><td class="nowrap">' + esc(fmtDay(x.t.at)) + '</td><td>' + esc(x.title) + '</td><td class="num">' + x.t.s + '/' + x.t.of + '</td><td>' + (esc(weakText(x.p, x.t)) || '<span class="note">Nothing ticked</span>') + '</td>' +
+        (canDelete ? '<td>' + (asking ? '<span class="note">Delete this score? The skills it brought back stay as they are.</span> <button type="button" class="btn quiet inline danger" data-action="paperdel-yes" data-id="' + esc(key) + '">Delete</button> <button type="button" class="btn quiet inline" data-action="paperdel" data-id="">Cancel</button>'
+          : '<button type="button" class="btn quiet inline" data-action="paperdel" data-id="' + esc(key) + '" aria-label="Delete ' + esc(x.title) + ' score">Delete</button>') + '</td>' : '') + '</tr>';
+    }).join('') + '</tbody></table></div></section>';
 }
 
 /* ---------- Actions ---------- */
@@ -1360,6 +1500,14 @@ document.addEventListener('click', function (e) {
       else { ui.logging = lid; ui.logDraft = { id: lid, refs: [], other: null, last: null, slips: [], marks: {} }; }
       break;
     case 'logcancel': ui.logging = null; ui.logDraft = null; break;
+    case 'paperopen':
+      var pid = b.getAttribute('data-id'); ui.paper = ui.paper === pid ? null : pid; if (ui.paper) ui.focusKey = 'ps-' + pid; break;
+    case 'paperdel': ui.paperDel = b.getAttribute('data-id') || null; break;
+    case 'paperdel-yes':
+      var bits = b.getAttribute('data-id').split('|'), arr = (state.papers || {})[bits[0]] || [];
+      state.papers[bits[0]] = arr.filter(function (t) { return t.at !== bits[1]; });
+      if (!state.papers[bits[0]].length) delete state.papers[bits[0]];
+      ui.paperDel = null; save(); ui.msg = 'Score deleted. The skills it brought back stay as they are.'; break;
     case 'lograte':
       var lid2 = b.getAttribute('data-id'), lr = b.getAttribute('data-r'), draft = ui.logDraft && ui.logDraft.id === lid2 ? ui.logDraft : null;
       var li = logPractice(lid2, lr, draft);
@@ -1459,6 +1607,10 @@ document.addEventListener('input', function (e) {
   if (sc !== 'log') save();
   if (act === 'mark' || f === 'mk' || f === 'of') refreshSuggest((sc === 'card' ? 'card-' : 'log-') + k, sel);
 });
+document.addEventListener('toggle', function (e) {
+  var g = e.target.getAttribute && e.target.getAttribute('data-group');
+  if (g) { ui.groups = ui.groups || {}; ui.groups[g] = e.target.open; }
+}, true);
 document.addEventListener('submit', function (e) {
   var f = e.target, kind = f.getAttribute('data-form');
   if (kind === 'since') {
@@ -1466,6 +1618,17 @@ document.addEventListener('submit', function (e) {
     var d = f.elements.since.value;
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) state.teacherSince = d; else delete state.teacherSince;
     save(); render(); return;
+  }
+  if (kind === 'paperlog') {
+    e.preventDefault();
+    var p = PP[f.getAttribute('data-id')]; if (!p) return;
+    var of = +f.elements.of.value, sc = +f.elements.score.value, dt = f.elements.date.value || todayISO();
+    if (f.elements.score.value === '' || !(of > 0) || sc < 0 || sc > of) return;
+    var weak = Array.prototype.map.call(f.querySelectorAll('input[name=wq]:checked, input[name=ws]:checked'), function (x) { return x.value; });
+    ui.groups = ui.groups || {}; ui.groups[p.group || 'Practice papers'] = true;
+    ui.msg = savePaper(p, dt, sc, of, weak); ui.paper = null; render();
+    var m = document.getElementById('paper-msg'); if (m) m.scrollIntoView({ block: 'start' });
+    return;
   }
   if (kind === 'exam') {
     e.preventDefault();

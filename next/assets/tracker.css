@@ -318,6 +318,7 @@ form.banner.classform p { margin: 0 0 8px; }
 .glance .weak .plain li { flex-wrap: wrap; }
 .glance .weak .plain li .why-weak { flex-basis: 100%; margin-left: 20px; }
 .glance .nm-g { flex: 1 1 auto; min-width: 0; }
+.glance .weak .plain li .nm-g { flex: 1 1 0; }   /* a long name wraps beside its dot, not under it */
 
 /* 3 Dec 2026: one marks box (scored / out of), question progress, two AI prompt buttons */
 .frac { display: inline-flex; align-items: center; gap: 2px; border: 1.5px solid var(--line); border-radius: 5px; background: var(--card); padding: 0 6px; }
@@ -354,3 +355,30 @@ form.banner.classform p { margin: 0 0 8px; }
 .setview .kicker { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
 .setrate .rate button[disabled]:not([aria-pressed="true"]) { opacity: 0.45; }
 .coming.sets { margin: 0 0 16px; }
+
+/* Practice papers */
+.paper-entry { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 20px; max-width: 720px; }
+.pgroup { margin: 0 0 14px; max-width: 760px; }
+.pgroup > summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; padding: 8px 0; }
+.papers { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
+.paper { background: var(--card); border-radius: 5px; box-shadow: 0 0 0 1px var(--line); padding: 12px 16px 14px; scroll-margin-top: 12px; }
+.paper h4 { margin: 0 0 2px; font-size: 1.05rem; }
+.paper p { margin: 0 0 6px; }
+.paper-locked { color: var(--soon); }
+.paper-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
+.paper-btns .btn { min-height: 44px; }
+.btn.primary-line { border-color: var(--pen); color: var(--pen); font-weight: 700; }
+.paper-form { border-top: 2px solid var(--red); margin-top: 8px; padding-top: 12px; }
+.paper-fields { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 12px; }
+.paper-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 0.92rem; }
+.paper-fields .frac { display: inline-flex; align-items: center; gap: 8px; }
+.paper-fields input { padding: 9px 10px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); font: inherit; min-height: 44px; }
+.paper-fields input[type=number] { width: 6em; }
+.paper-form fieldset { border: 0; margin: 0 0 14px; padding: 0; }
+.paper-form legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+.qticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 6px; }
+.qtick { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; min-height: 44px; cursor: pointer; font-size: 0.95rem; }
+.qtick input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--pen); }
+.qtick:has(input:checked) { border-color: var(--pen); background: var(--pen-soft); }
+.qtopic { margin-bottom: 6px; }
+.qtopic summary { cursor: pointer; padding: 8px 0; }

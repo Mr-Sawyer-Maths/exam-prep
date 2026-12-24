@@ -42,7 +42,7 @@ HEAD = '''<!doctype html>
 <noscript><p style="padding:16px">This tracker needs JavaScript. Open the file in Chrome, Edge, Firefox or Safari on a laptop.</p></noscript>
 <input type="file" id="restore-file" accept=".json,application/json" hidden>
 <script type="application/json" id="course">{course}</script>
-<script type="application/json" id="classes">{classes}</script>
+<script type="application/json" id="classes">{classes}</script>{practice}
 <script>
 {js}
 </script>
@@ -67,10 +67,17 @@ def classes_for(cid):
     return out
 
 
+def papers_for(cid):   # practice papers, if the course has any
+    f = ROOT / 'papers' / (cid + '.json')
+    return json.loads(f.read_text(encoding='utf-8')) if f.exists() else []
+
+
 def single(course_path, out_path):
     c = json.loads(pathlib.Path(course_path).read_text(encoding='utf-8'))
+    papers = papers_for(c['id'])
+    practice = '\n<script type="application/json" id="practice">%s</script>' % blob(papers) if papers else ''
     html = HEAD.format(title=c.get('appTitle', 'Retrieval practice'), css=CSS, js=JS,
-                       course=blob(c), classes=blob(classes_for(c['id'])))
+                       course=blob(c), classes=blob(classes_for(c['id'])), practice=practice)
     pathlib.Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(out_path).write_text(html, encoding='utf-8')
     return out_path
