@@ -545,7 +545,7 @@ function queueOrder() {
 }
 function statusText(id, order) {
   var s = S(id);
-  if (s.locked) return 'Not taught yet';
+  if (s.locked) return SK[id].optional ? 'Off unless you switch it on' : 'Not taught yet';
   if (state.current && state.current.items.some(function (it) { return it.id === id; })) return 'In this session';
   if (s.st === 'review') {
     var d = s.due - state.session;
@@ -570,6 +570,7 @@ function whyText(it) {
 }
 function refLine(r) {
   var bits = [];
+  if (r.when) bits.push(r.when);
   if (r.parts) bits.push('part' + (r.parts.indexOf(',') > -1 ? 's ' : ' ') + r.parts);
   if (r.marks) bits.push(r.marks + (r.of && r.of !== r.marks ? ' of ' + r.of : '') + ' marks');
   if (r.note) bits.push(r.note);
@@ -624,6 +625,9 @@ function refSum(r) {
   if (!so || !so.sh) return r.summary || '';
   return 'Question ' + so.q + ' on the ' + so.sh.label + ' sheet' + (r.summary ? ' (' + r.summary.replace(/^[^,]+, (?=short|longer)/, '') + ')' : '');
 }
+// Optional in a course file: a ref's "level" (1 easier to 4 hardest) and "old" (from an earlier syllabus).
+var LEVEL = { 1: 'Easier', 2: 'Medium', 3: 'Harder', 4: 'Challenge' };
+function refTags(r) { return (LEVEL[r.level] ? '<span class="level">' + LEVEL[r.level] + '</span>' : '') + (r.old ? '<span class="level">Older syllabus</span>' : ''); }
 function spreadTip() { return '<p class="spread">' + esc(TEXT.spreadTip) + '</p>'; }
 function pickerHTML(sk, sel, scope, key) {
   var done = doneRefs(sk.id), cnt = qCount(sel), attr = 'data-scope="' + scope + '" data-k="' + esc(key) + '"';
@@ -639,7 +643,7 @@ function pickerHTML(sk, sel, scope, key) {
   var list = showAll ? all : all.filter(function (r) { return next.indexOf(r.id) > -1 || sel.refs.indexOf(r.id) > -1; });
   var html = list.map(function (r, i) {
     var on = sel.refs.indexOf(r.id) > -1;
-    var extra = (r.starter ? '<span class="starter">Starter</span>' : '') + (r.id === sugId && !on ? '<span class="sug">Try this one</span>' : '') + (done[r.id] ? '<span class="done-before">Done ' + esc(fmtShort(done[r.id])) + '</span>' : '');
+    var extra = (r.starter ? '<span class="starter">Starter</span>' : '') + refTags(r) + (r.id === sugId && !on ? '<span class="sug">Try this one</span>' : '') + (done[r.id] ? '<span class="done-before">Done ' + esc(fmtShort(done[r.id])) + '</span>' : '');
     return '<li>' + refItem(r, on, attr, 'pk-' + scope + '-' + key + '-' + i, extra) + (on ? marksBox(r, sel, attr, 'mk-' + scope + '-' + key + '-' + i) : '') + (tipAt === r.id ? spreadTip() : '') + '</li>';
   }).join('');
   var nSt = starterRefs(sk).length, nDone = starterDone(sk), hidden = all.length - list.length;
@@ -698,6 +702,7 @@ function calcNote(sk) {
 function skillBrief(sk) {
   var lines = ['Skill: ' + sk.name, 'What I should be able to do: ' + sk.can];
   var pp = sk.refs.filter(function (r) { return r.kind === 'paper' && r.summary; }), refs = [];
+  var now = pp.filter(function (r) { return !r.old; }); if (now.length >= 4) pp = now;
   for (var i = 0; i < pp.length && refs.length < 4; i += Math.max(1, Math.floor(pp.length / 4))) refs.push(pp[i]);
   if (refs.length) {
     lines.push('The kind of exam questions on this skill (described, not quoted):');
@@ -1025,7 +1030,7 @@ function viewSkills() {
       return '<div class="row' + (s.locked ? ' locked' : '') + '"><div><div class="nm">' + esc(sk.name) + '<small>' + esc(TIER[sk.tier]) + (sk.note ? ', ' + esc(sk.note) : '') + '</small></div><div class="cd">' + esc(sk.can) + '</div></div>' +
         '<div class="st">' + esc(statusText(sk.id, order)) + (s.n ? '<br>Practised ' + plural(s.n, 'time') : '') + '</div>' +
         '<div class="last">' + last + '</div>' +
-        '<div class="acts"><label class="switch"><input type="checkbox" data-action="taught" data-id="' + sk.id + '"' + (s.locked ? '' : ' checked') + ' data-key="t-' + sk.id + '"> Taught</label>' +
+        '<div class="acts"><label class="switch"><input type="checkbox" data-action="taught" data-id="' + sk.id + '"' + (s.locked ? '' : ' checked') + ' data-key="t-' + sk.id + '"> ' + (sk.optional ? 'Include' : 'Taught') + '</label>' +
         (!s.locked && !inSession ? '<button type="button" class="btn quiet" data-action="addskill" data-id="' + sk.id + '" data-key="a-' + sk.id + '">Add to today</button>' +
           '<button type="button" class="btn quiet" data-action="logopen" data-id="' + sk.id + '" data-key="l-' + sk.id + '" aria-expanded="' + (ui.logging === sk.id) + '">Log practice</button>' : '') + '</div>' +
         (ui.logging === sk.id && ui.logDraft && !s.locked && !inSession ? '<div class="logbox"><p class="label">What did you practise? ' + esc(TEXT.pickLabel) + '.</p>' + pickerHTML(sk, ui.logDraft, 'log', sk.id) +
@@ -1345,7 +1350,7 @@ function paperForm(p) {
   };
   var ticks = qs.length ? '<div class="qticks">' + qs.map(function (q) {
       var sk = SK[(q.skills || [])[0]];   // the skill that comes back if this one is ticked
-      return tick('wq', q.q, qName(q.q), (q.marks ? q.marks + ' marks' : '') + (sk ? (q.marks ? ' · ' : '') + sk.name : ''));
+      return tick('wq', q.q, qName(q.q), [q.marks ? q.marks + ' marks' : '', sk ? sk.name : q.note || ''].filter(Boolean).join(' · '));
     }).join('') + '</div>'
     : '<p class="note">Open a topic and tick the skills that went badly.</p>' + COURSE.topics.map(function (t) {
       return '<details class="qtopic"><summary>' + esc(t.name) + '</summary><div class="qticks">' + COURSE.skills.filter(function (sk) { return sk.topic === t.id && !S(sk.id).locked; }).map(function (sk) { return tick('ws', sk.id, sk.name, ''); }).join('') + '</div></details>';
@@ -1361,18 +1366,18 @@ function viewPapers() {
   var groups = [], by = {};
   PRACTICE.forEach(function (p) { var g = p.group || 'Practice papers'; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(p); });
   return '<p><button type="button" class="btn quiet" data-action="go" data-view="today">← Back to Today</button></p>' +
-    '<div class="t-head"><h2>Practice papers</h2></div><p class="skills-intro">These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here. Questions that went badly come back in your sessions.</p>' +
+    '<div class="t-head"><h2>Practice papers</h2></div><p class="skills-intro">' + (TEXT.papersIntro ? esc(TEXT.papersIntro) : 'These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here. Questions that went badly come back in your sessions.') + '</p>' +
     '<p class="status" role="status" id="paper-msg">' + esc(ui.msg) + '</p>' +
     groups.map(function (g, i) {
       var list = by[g], did = list.filter(function (p) { return paperTries(p.id).length; }).length;
-      var open = ui.groups && g in ui.groups ? ui.groups[g] : (i === 0 || list.some(function (p) { return p.id === ui.paper; }));
+      var open = ui.groups && g in ui.groups ? ui.groups[g] : ((i === 0 && !TEXT.papersClosed) || list.some(function (p) { return p.id === ui.paper; }));
       return '<details class="pgroup" data-group="' + esc(g) + '"' + (open ? ' open' : '') + '><summary>' + esc(g) + ' <span class="note">' + plural(list.length, 'paper') + (did ? ', ' + did + ' done' : '') + '</span></summary><ul class="papers">' + list.map(paperHTML).join('') + '</ul></details>';
     }).join('');
 }
 // The one way in from Today.
 function paperEntry() {
   if (!PRACTICE.length) return '';
-  return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Practice papers</button> <span class="note">Done a whole practice paper or unit test? Log it here.</span></div>';
+  return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Practice papers</button> <span class="note">' + esc(TEXT.papersEntry || 'Done a whole practice paper or unit test? Log it here.') + '</span></div>';
 }
 function savePaper(p, date, score, of, weak) {
   var at = date === todayISO() ? nowISO() : new Date(date + 'T12:00:00').toISOString();
@@ -1487,7 +1492,7 @@ document.addEventListener('click', function (e) {
       break;
     case 'bulk':
       var on = b.getAttribute('data-on') === '1', tp = b.getAttribute('data-topic');
-      var ids = COURSE.skills.filter(function (s) { return !tp || s.topic === tp; }).map(function (s) { return s.id; });
+      var ids = COURSE.skills.filter(function (s) { return (!tp || s.topic === tp) && !(on && s.optional); }).map(function (s) { return s.id; });
       var n = setTaughtMany(ids, on, on && !tp);
       if (tp) ui.msg = TOPIC[tp].name + ': ' + plural(n, 'skill') + ' switched ' + (on ? 'on. Ones you haven’t practised will come up over the next few sessions.' : 'off. Your progress on them is kept.');
       else ui.msg = on ? 'All skills switched on. Ones you haven’t practised have joined your queue, ' + CORE + ' skills first.' : 'All skills switched off. Your progress is kept. Switch skills or topics back on as you’re taught them.';
