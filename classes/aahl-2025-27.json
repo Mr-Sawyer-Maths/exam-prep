@@ -82,5 +82,8 @@
    "label": "IB exams start"
   }
  ],
+ "paper3": {
+  "autoFrom": "2027-01-15"
+ },
  "sets": []
 }

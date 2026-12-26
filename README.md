@@ -93,6 +93,15 @@ None of these changed the shape of saved data in a way that needs a version bump
 - A student can turn it off per test: `state.focusOff` holds the date's `id`. Give every test date an `id`, and keep it when the day changes. No change to the shape of saved data.
 - To release: copy `next/assets/` over `assets/`, run the build, check, push.
 
+## Paper 3 questions in sessions (27 Dec 2026: in `next/`, waiting for Matt)
+
+Entries with `"p3": true` in `papers/<course id>.json` are single long questions, not whole papers: `{ id, p3, title, by, of, q, marks, skills, more, summary, build, qp, ms, note, calc }`. `of` is the whole paper it comes from, `skills` must all be switched on before it's offered, `more` are extra skills a student can tick, and `build` goes only into the AI prompt. Never rename an id.
+
+- One question takes the place of two skill cards. The two cards keep their place in the schedule.
+- A class file's `"paper3": { "autoFrom": "YYYY-MM-DD" }` puts one in by itself from that date when neither of the last two sessions had one (one session in three), once a student has finished two sessions. Without it, students can still ask for one.
+- Scores are saved in `state.p3`; an unfinished one is in `state.current.p3`. Ticked skills come back as "did poorly", two a session.
+- For AA HL the list comes from the hub: `exam-prep/aahl-build/p3.py`, run through `papers.py`. Nov 2025 and May 2026 are left out for whole paper practice.
+
 ## Whole paper practice (24 Dec 2026: in `next/`, waiting for Matt)
 
 - A page with `data-papers` shows a "Whole paper practice" card on Today, for choosing a paper to do as well as logging one. Everything logged says "whole paper", whether it was a past exam or not. The list comes from `papers/<course id>.json`: `{ id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills, all }] }`.

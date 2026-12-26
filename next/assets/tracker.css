@@ -389,3 +389,10 @@ form.banner.classform p { margin: 0 0 8px; }
 .qtopic { margin-bottom: 6px; }
 .qtopic summary { cursor: pointer; padding: 8px 0; }
 .table-wrap { position: relative; }   /* keeps hidden column headings inside the scrolling box */
+
+/* Paper 3 question in a session: a wide card under the skill cards */
+.card.p3 { grid-column: 1 / -1; }
+.card.p3 h3:focus { outline: none; }
+.card.p3 .can { max-width: 44em; }
+.card.p3 .p3-swap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.card.p3 .p3-mk { margin-left: 0; }

@@ -187,6 +187,7 @@ function reconcile(st) {
   if (!Array.isArray(st.focusOff)) delete st.focusOff;   // tests the student turned test focus off for
   if (!st.sets || typeof st.sets !== 'object') delete st.sets;
   if (!st.papers || typeof st.papers !== 'object') delete st.papers;   // practice papers logged: { paperId: [{ at, s, of, weak }] }
+  if (!st.p3 || typeof st.p3 !== 'object') delete st.p3;   // Paper 3 questions done in sessions: { questionId: [{ at, s, of, weak }] }
   st.v = 2;
   return st;
 }
@@ -362,10 +363,13 @@ function focusNote(d) {
   return '<p class="note"><b>Test focus is on.</b> ' + (F.named ? (F.all ? 'Your sessions cover this test’s skills' : 'Most of your cards are skills in this test') : 'Your sessions work through everything you’ve been taught so far') +
     ', and they come back sooner. You’ve practised ' + done + ' of ' + F.ids.length + ' since ' + esc(fmtShort(F.start + 'T00:00:00')) + '.' + btn(0, 'Turn off') + '</p>';
 }
-function buildSession() {
+// p3: true = with a Paper 3 question, false = without, left out = when it's due one.
+function buildSession(p3) {
   var items = [];
   for (var i = 0; i < CFG.sessionSize; i++) { var it = nextItem(items, CFG.sessionSize); if (!it) break; items.push(it); }
+  var auto = p3 === undefined && p3Auto();
   state.current = { n: state.session, startedAt: nowISO(), items: items };
+  if (p3 || auto) p3Start(auto);
   save();
 }
 function addCard() {
@@ -384,7 +388,15 @@ function finishSession() {
     if (it.rating) { s.last = { n: n, r: it.rating, at: at }; s.n = (s.n || 0) + 1; counts[it.rating]++; }
     else counts.skipped++;
   });
-  state.log.push({ n: n, at: at, started: cur.startedAt, items: cur.items.map(function (it) { return { id: it.id, why: it.why, r: it.rating, refs: it.refs.slice(), other: copyOther(it.other), slips: (it.slips || []).slice(), marks: copyMarks(it) }; }) });
+  var x = cur.p3 && cur.p3.done && P3[cur.p3.id] ? cur.p3 : null, q3 = x && P3[x.id];
+  state.log.push({ n: n, at: at, started: cur.startedAt, p3: x ? { id: x.id } : undefined, items: cur.items.map(function (it) { return { id: it.id, why: it.why, r: it.rating, refs: it.refs.slice(), other: copyOther(it.other), slips: (it.slips || []).slice(), marks: copyMarks(it) }; }) });
+  if (x) {   // the score, then the skills that went badly, two a session (this comes after the cards' own ratings)
+    var t3 = { at: at, weak: x.weak.slice() }; if (isNum(x.s)) { t3.s = Math.min(+x.s, q3.marks); t3.of = q3.marks; }
+    state.p3 = state.p3 || {}; (state.p3[q3.id] = state.p3[q3.id] || []).push(t3);
+    bringBack(x.weak, n, at);
+    if (x.weak.length) state.log.push({ n: n, at: at, extra: true, paper: q3.id, p3: { id: q3.id }, items: x.weak.map(function (id) { return { id: id, why: 'paper', r: 'again', refs: [], other: null, slips: [], marks: {}, p3: q3.title }; }) });
+    counts.p3 = q3.title; counts.p3weak = x.weak.length;
+  }
   state.session = n + 1;
   state.current = null;
   save();
@@ -589,7 +601,7 @@ function refLinks(r) {
 }
 /* ---------- What was practised ---------- */
 function otherText(o) { return (o.cat || 'Other practice') + (o.text ? ': ' + o.text : '') + ((o.n || 1) > 1 ? ' (×' + o.n + ')' : ''); }
-function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (whole paper)'); return a.join('; '); }
+function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.p3) a.push(it.p3 + ' (Paper 3 question)'); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (whole paper)'); return a.join('; '); }
 function qName(q) { return /^\d/.test(q) ? 'Q' + q : String(q); }   // unit tests are split into named sections
 function marksText(it) { var t = markTotals(it); return t ? t.s + '/' + t.of + ' marks' : ''; }
 function slipsText(it) { return (it.slips || []).map(function (x) { return SLIP[x] ? SLIP[x].short || SLIP[x].label : x; }).join(', '); }
@@ -608,7 +620,7 @@ function allRows() {
   state.log.forEach(function (l) {
     l.items.forEach(function (it) {
       var sk = SK[it.id]; if (!sk) return;
-      rows.push({ at: l.at, where: l.paper ? 'Whole paper' : l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
+      rows.push({ at: l.at, where: l.p3 && l.extra ? 'Paper 3 question' : l.paper ? 'Whole paper' : l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
     });
   });
   return rows.reverse();
@@ -918,26 +930,27 @@ function viewSetup() {
 function viewToday() {
   var cur = state.current;
   if (!cur) return viewStart();
+  var x3 = cur.p3 && P3[cur.p3.id] ? cur.p3 : null;
   var rated = cur.items.filter(function (it) { return it.rating; }).length;
   var html = setsBox() + '<div class="session-head"><h2>Session ' + cur.n + '</h2>' +
-    '<p>Do at least one question for each skill, tick what you did, then rate how it went. Started ' + relDay(cur.startedAt) + '. ' + rated + ' of ' + cur.items.length + ' rated.</p>' +
+    '<p>Do at least one question for each skill, tick what you did, then rate how it went. Started ' + relDay(cur.startedAt) + '. ' + rated + ' of ' + cur.items.length + ' rated.' + (x3 ? ' There’s a Paper 3 question too' + (x3.auto ? ', as you haven’t done one lately' : '') + (x3.done ? ': done.' : '.') : '') + '</p>' +
     '<p><button type="button" class="btn" data-action="ai-session" data-key="ai-session">Prompt for AI to generate more questions on this session</button></p>' + aiBox('session') + '</div>';
-  html += '<div class="deck">' + cur.items.map(cardHTML).join('') + '</div>';
-  var canAdd = true, thin = cur.items.length >= CFG.thinWarning;
+  html += '<div class="deck">' + cur.items.map(cardHTML).join('') + p3HTML() + '</div>';
+  var canAdd = true, thin = cur.items.length + (x3 ? 2 : 0) >= CFG.thinWarning;
   var waiting = active().filter(function (sk) { return S(sk.id).st === 'review' && S(sk.id).due <= cur.n && !cur.items.some(function (it) { return it.id === sk.id; }); }).length;
   html += '<div class="session-foot"><div class="left">' +
     (canAdd ? '<button type="button" class="btn" data-action="add">Add another skill</button>' : '') +
     '<span class="note">' + plural(cur.items.length, 'skill') + ' in this session.' + (waiting && !thin ? ' ' + plural(waiting, 'more skill is', 'more skills are') + ' due for review, so adding one will catch you up.' : '') + '</span></div>' +
-    '<button type="button" class="btn primary" data-action="finish"' + (rated ? '' : ' disabled') + '>Finish session</button></div>';
+    '<button type="button" class="btn primary" data-action="finish"' + (rated || x3 && x3.done ? '' : ' disabled') + '>Finish session</button></div>';
   if (thin) html += '<p class="banner thin">' + plural(cur.items.length, 'skill') + ' is a lot for one session. A few questions done properly beat many rushed ones, so think about finishing here and starting a fresh session next time.</p>';
   html += '<p class="note">Practised a skill somewhere else, like in class or for homework? Log it in <button type="button" class="btn quiet inline" data-action="go" data-view="skills">All skills</button>.</p>';
   if (ui.confirmFinish) {
     var left = cur.items.length - rated;
-    html += '<div class="confirm" role="alert"><p>' + plural(left, 'skill isn’t', 'skills aren’t') + ' rated yet. If you finish now ' + (left === 1 ? 'it' : 'they') + ' will be logged as skipped and stay where ' + (left === 1 ? 'it is' : 'they are') + '.</p>' +
+    html += '<div class="confirm" role="alert"><p>' + (left ? plural(left, 'skill isn’t', 'skills aren’t') + ' rated yet. If you finish now ' + (left === 1 ? 'it' : 'they') + ' will be logged as skipped and stay where ' + (left === 1 ? 'it is' : 'they are') + '. ' : '') + (x3 && !x3.done ? 'You haven’t ticked the Paper 3 question as done, so it won’t be logged.' : '') + '</p>' +
       '<button type="button" class="btn" data-action="finish-cancel">Keep going</button><button type="button" class="btn primary" data-action="finish-yes">Finish anyway</button></div>';
   }
   html += recentBox();
-  html += '<p class="status" role="status">' + esc(ui.msg) + '</p>' + paperEntry() + howItWorks();
+  html += '<p class="status" role="status">' + esc(ui.msg) + '</p>' + (x3 ? '' : p3Offer()) + paperEntry() + howItWorks();
   return html;
 }
 
@@ -950,7 +963,7 @@ function cardHTML(it, idx) {
   var rate = rateHTML(it, 'card-' + idx, 'How did ' + sk.name + ' go?', function (r, extra) {
     return '<button type="button" class="' + r + extra + '" data-action="rate" data-i="' + idx + '" data-r="' + r + '" aria-pressed="' + (it.rating === r) + '" data-key="rate-' + idx + '-' + r + '"><b>' + RATING[r].word + '</b><span>' + nextText(it.id, r) + '</span></button>';
   });
-  var removable = idx >= CFG.sessionSize && !it.rating;
+  var removable = idx >= CFG.sessionSize - (state.current.p3 ? (state.current.p3.out || []).length : 0) && !it.rating;
   return '<article class="card' + (ui.lastRated === idx ? ' just-rated' : '') + '" aria-labelledby="sk-' + idx + '">' +
     '<div class="card-head"><span>' + esc(TOPIC[sk.topic].name) + '</span><span class="why ' + why.c + '">' + esc(why.t) + '</span></div>' +
     '<div class="card-body">' +
@@ -973,6 +986,7 @@ function viewStart() {
       (c.soon ? '<li><span class="dot soon"></span>' + plural(c.soon, 'skill comes', 'skills come') + ' back in ' + (focus() ? CFG.focusGap[0] : CFG.decentGap[0]) + '–' + (focus() && focus().all ? CFG.focusGap[1] : CFG.decentGap[1]) + ' sessions.</li>' : '') +
       (c.good ? '<li><span class="dot good"></span>' + plural(c.good, 'skill goes', 'skills go') + ' to the back of the queue.</li>' : '') +
       (c.skipped ? '<li><span class="dot"></span>' + plural(c.skipped, 'skill was', 'skills were') + ' skipped and stay where they were.</li>' : '') +
+      (c.p3 ? '<li><span class="dot good"></span>Paper 3 question done: ' + esc(c.p3) + '.' + (c.p3weak ? ' ' + plural(c.p3weak, 'skill') + ' from it will come back over your next sessions.' : '') + '</li>' : '') +
       '</ul><p>Start the next one whenever you’re ready, or come back later.</p>';
   } else if (!sessionsOnly().length) {
     html += '<h2>Ready for your first session</h2><p>You’ll get ' + CFG.sessionSize + ' skills to practise. ' + esc(TIER[1]) + ' skills come up first, with others mixed in.</p>';
@@ -981,8 +995,15 @@ function viewStart() {
     html += '<h2>Ready for session ' + n + '</h2><p>Your last ' + (last.extra ? 'practice' : 'session') + ' was ' + relDay(last.at) + ' (' + fmtDay(last.at) + ').' + dueSummary() + '</p>';
   }
   if (!active().length) html += '<p><b>Every skill is switched off.</b> Go to <button type="button" class="btn quiet" data-action="go" data-view="skills">All skills</button> and switch on the topics you’ve been taught.</p>';
-  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + (PRACTICE.length ? paperCard() + '</div>' : '') + howItWorks();
+  html += '<button type="button" class="btn primary" data-action="start"' + (active().length ? '' : ' disabled') + '>Start session ' + n + '</button>' + p3Start0() + comingUp() + recentBox() + '<p class="status" role="status">' + esc(ui.msg) + '</p></div>' + (PRACTICE.length ? paperCard() + '</div>' : '') + howItWorks();
   return html;
+}
+// Under the Start button: says when the next session has a Paper 3 question, with the other choice beside it.
+function p3Start0() {
+  if (!P3Q.length || !active().length || !p3List().length) return '';
+  var on = p3Auto();
+  return ' <button type="button" class="btn" data-action="start" data-p3="' + (on ? 0 : 1) + '" data-key="start-p3">' + (on ? 'Start with skills only' : 'Start with a Paper 3 question') + '</button><p class="note">' +
+    (on ? 'Session ' + state.session + ' has a Paper 3 question (about 35 minutes) in place of two skills, as your last two sessions didn’t have one.' : 'A Paper 3 question is one long question, about 35 minutes, in place of two skills.') + '</p>';
 }
 function dueSummary() {
   var n = state.session, due = active().filter(function (s) { return S(s.id).st === 'review' && S(s.id).due <= n; }).length;
@@ -998,6 +1019,7 @@ function howItWorks() {
     '<li>Every session keeps at least one slot for a skill from the queue, alternating between the skill at the front of the queue and one mixed in at random. The queue starts with ' + esc(CORE) + ' skills, and ' + esc(CORE) + ' skills are more likely to be mixed in.</li>' +
     '<li>Where possible, each skill in a session comes from a different topic.</li>' +
     (myClass() ? '<li><b>Test focus:</b> it starts ' + Math.round(CFG.focusDays['topic-test'] / 7) + ' weeks before a class test and ' + Math.round(CFG.focusDays['end-of-year'] / 7) + ' weeks before the end-of-year test' + (CFG.focusDays.exam ? ', and ' + Math.round(CFG.focusDays.exam / 7) + ' weeks before your exams' : '') + '. Most cards then come from the test’s skills, starting with ones due and ones you’ve practised least, and “did decently” skills come back in ' + CFG.focusGap[0] + '–' + CFG.focusGap[1] + ' sessions. You can turn it off on this page.</li>' : '') +
+    (P3Q.length ? '<li><b>Paper 3 questions:</b> one long question in place of two skills. ' + (p3From() ? 'From ' + esc(fmtShort(p3From() + 'T00:00:00')) + ', one is put in whenever your last two sessions didn’t have one, so about one session in three has one. ' : '') + 'You can always swap it back, or ask for one yourself. The two skills keep their place. ' + esc(TEXT.p3Held || '') + '</li>' : '') +
     '<li>Skills your class hasn’t been taught yet are switched off. Switch them on in <b>All skills</b> when your teacher says, one skill or a whole topic at a time, and they’ll come up over the next few sessions.</li>' +
     '<li><b>Switch all on</b> puts any skills you haven’t practised into your queue, ' + esc(CORE) + ' skills first. <b>Switch all off</b> keeps your progress, so nothing is lost.</li>' +
     (RECENT ? '<li>Questions from the newest papers are kept back' + (d ? ' until ' + esc(d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' })) : '') + ', so you still have unseen ones for final revision. Older questions are listed first. You can use the newest ones sooner with the box on the Today page.</li>' : '') +
@@ -1093,8 +1115,8 @@ function slipCounts(inWin) {
 function windowStats() {
   var rows = allRows().filter(function (x) { return inWindow(x.at); }), s = 0, of = 0, ids = {};
   rows.forEach(function (x) { var t = markTotals(x.it); if (t) { s += t.s; of += t.of; } if (x.r) ids[x.sk.id] = true; });
-  return { sessions: sessionsOnly().filter(function (l) { return inWindow(l.at); }).length, extra: state.log.filter(function (l) { return l.extra && inWindow(l.at); }).length,
-    q: rows.reduce(function (a, x) { return a + x.q; }, 0), skills: Object.keys(ids).length, s: s, of: of };
+  return { sessions: sessionsOnly().filter(function (l) { return inWindow(l.at); }).length, extra: state.log.filter(function (l) { return l.extra && !l.p3 && inWindow(l.at); }).length,
+    q: rows.reduce(function (a, x) { return a + x.q; }, 0) + allTries(true).filter(function (x) { return inWindow(x.t.at); }).length, skills: Object.keys(ids).length, s: s, of: of };
 }
 function glanceHTML() {
   var tag = function (sk) { return sk.tier === 1 ? '<span class="core">' + esc(TIER[1]) + '</span>' : ''; };
@@ -1129,7 +1151,7 @@ function viewTeacher() {
   var recent = log.filter(function (l) { return daysAgo(l.at) < 14; }).length;
   var practised = COURSE.skills.filter(function (s) { return S(s.id).n; }).length;
   var taught = active().length;
-  var html = '<div class="t-head"><h2>' + name + '’s practice record</h2></div>' + glanceHTML() + teacherSets() + paperTable(false) + '<h3 class="detail-h">The detail</h3>';
+  var html = '<div class="t-head"><h2>' + name + '’s practice record</h2></div>' + glanceHTML() + teacherSets() + paperTable(false) + paperTable(false, true) + '<h3 class="detail-h">The detail</h3>';
   if (!log.length) {
     html += '<p class="t-lede">No sessions finished yet.' + (state.current ? ' Session 1 is in progress.' : '') + '</p>';
   } else {
@@ -1155,10 +1177,10 @@ function viewTeacher() {
 
   var full = state.log;
   html += '<section class="block"><h3>Practice log</h3>' + (full.length ? '<div class="log">' + full.slice().reverse().slice(0, ui.allLog ? full.length : 15).map(function (l) {
-    return '<div class="entry"><h4>' + (l.paper ? 'From a whole paper' : l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
+    return '<div class="entry"><h4>' + (l.p3 && l.extra ? 'From a Paper 3 question' : l.paper ? 'From a whole paper' : l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
       var sk = SK[it.id]; if (!sk) return '';
       return '<li><span class="dot ' + (it.r || '') + '"></span>' + esc(sk.name) + ': ' + (it.r ? esc(RATING[it.r].word.toLowerCase()) : 'skipped') + (whatText(it) ? ' <span class="q">' + esc(whatText(it)) + '</span>' : '') + (extraText(it) ? ' <span class="q">' + esc(extraText(it)) + '</span>' : '') + '</li>';
-    }).join('') + '</ul></div>';
+    }).join('') + (l.p3 && !l.extra ? '<li><span class="dot good"></span>Paper 3 question: ' + esc(P3[l.p3.id] ? P3[l.p3.id].title : l.p3.id) + '</li>' : '') + '</ul></div>';
   }).join('') + '</div>' + (full.length > 15 && !ui.allLog ? '<p><button type="button" class="btn quiet" data-action="alllog">Show all ' + full.length + ' entries</button></p>' : '') : '<p class="empty">Nothing logged yet.</p>') + '</section>';
 
   html += '<section class="block"><h3>Send a summary</h3><p class="note">Copy a short text summary to paste into an email or message to your teacher.</p>' +
@@ -1172,6 +1194,7 @@ function summaryText() {
   var log = sessionsOnly(), lines = [];
   lines.push(state.name + ', ' + COURSE.title + ' retrieval practice');
   var tries = allTries(), paperLines = tries.length ? ['', PRACTICE_HEADING + ':'].concat(tries.slice(0, 12).map(function (x) { var w = weakText(x.p, x.t); return '- ' + x.title + ': ' + scoreText(x.t) + ', ' + fmtDay(x.t.at) + (w ? '; went badly: ' + w : ''); })) : [];
+  var t3 = allTries(true); if (t3.length) paperLines = ['', P3_HEADING + ':'].concat(t3.slice(0, 12).map(function (x) { var w = weakText(x.p, x.t); return '- ' + x.title + ': ' + scoreText(x.t) + ', ' + fmtDay(x.t.at) + (w ? '; went badly: ' + w : ''); }), paperLines);
   if (!log.length) { lines.push('No sessions finished yet.'); return lines.concat(paperLines).join('\n'); }
   var last = log[log.length - 1];
   var recent = log.filter(function (l) { return daysAgo(l.at) < 14; }).length;
@@ -1191,20 +1214,20 @@ function summaryText() {
   lines.push('Slips ' + windowText() + ': ' + (slips.length ? slips.map(function (x) { return x.short + ' ×' + x.n; }).join(', ') : 'none ticked'));
   return lines.concat(paperLines).join('\n');
 }
-function questions14() { return allRows().filter(function (x) { return daysAgo(x.at) < 14; }).reduce(function (a, x) { return a + x.q; }, 0); }
+function questions14() { return allRows().filter(function (x) { return daysAgo(x.at) < 14; }).reduce(function (a, x) { return a + x.q; }, 0) + allTries(true).filter(function (x) { return daysAgo(x.t.at) < 14; }).length; }
 
 /* ---------- My practice: everything logged, as tables and a spreadsheet ---------- */
 function viewRecord() {
   var rows = allRows();
   var html = '<div class="t-head"><h2>My practice</h2></div><p class="skills-intro">Everything you’ve practised, from sessions and from practice you logged yourself. Download it as a spreadsheet to keep, or to share with your teacher.</p>';
-  if (!rows.length && !allTries().length) return html + '<p class="empty">Nothing here yet. Finish a session, or log some practice in All skills, and it’ll show up here.</p>';
+  if (!rows.length && !allTries().length && !allTries(true).length) return html + '<p class="empty">Nothing here yet. Finish a session, or log some practice in All skills, and it’ll show up here.</p>';
   var sum = function (list) { return list.reduce(function (a, x) { return a + x.q; }, 0); };
   var recent = rows.filter(function (x) { return daysAgo(x.at) < 14; });
   var practised = COURSE.skills.filter(function (s) { return S(s.id).n; }).length;
   html += '<div class="stats">' +
     '<div class="stat"><b>' + sessionsOnly().length + '</b><span>sessions finished</span></div>' +
-    '<div class="stat"><b>' + state.log.filter(function (l) { return l.extra; }).length + '</b><span>times you logged extra practice</span></div>' +
-    '<div class="stat"><b>' + sum(rows) + '</b><span>questions ticked or logged (' + sum(recent) + ' in the last 14 days)</span></div>' +
+    '<div class="stat"><b>' + state.log.filter(function (l) { return l.extra && !l.p3; }).length + '</b><span>times you logged extra practice</span></div>' +
+    '<div class="stat"><b>' + (sum(rows) + allTries(true).length) + '</b><span>questions ticked or logged (' + questions14() + ' in the last 14 days)</span></div>' +
     '<div class="stat"><b>' + practised + '</b><span>of ' + active().length + ' switched-on skills practised</span></div></div>';
   // A gentle nudge if recent practice is lopsided.
   var byT = {}; recent.forEach(function (x) { byT[x.sk.topic] = (byT[x.sk.topic] || 0) + x.q; });
@@ -1232,7 +1255,7 @@ function viewRecord() {
     html += '<section class="block"><h3>Slips</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Slip</th><th class="num">' + esc(windowText().replace(/^./, function (c) { return c.toUpperCase(); })) + '</th><th class="num">All time</th></tr></thead><tbody>' +
       allSlips.map(function (x) { return '<tr><td>' + esc(x.label) + '</td><td class="num">' + (month[x.id] || 0) + '</td><td class="num">' + x.n + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
   }
-  html += paperTable(true);
+  html += paperTable(true) + paperTable(true, true);
   var shown = rows.filter(function (x) { return !ui.recTopic || x.sk.topic === ui.recTopic; });
   html += '<section class="block"><h3>Every entry</h3><div class="rec-tools"><label>Topic <select data-action="rectopic"><option value="">All topics</option>' +
     COURSE.topics.map(function (t) { return '<option value="' + esc(t.id) + '"' + (ui.recTopic === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select></label>' +
@@ -1271,6 +1294,11 @@ function downloadCSV() {
   if (tries.length) {
     lines.push([]); lines.push([PRACTICE_HEADING]); lines.push(['Date', 'Paper', 'Marks scored', 'Marks available', 'Went badly']);
     tries.forEach(function (x) { lines.push([localDate(x.t.at), x.title, x.t.g ? 'Grade ' + x.t.s : x.t.s, x.t.g ? '' : x.t.of, weakText(x.p, x.t)]); });
+  }
+  var t3 = allTries(true).reverse();
+  if (t3.length) {
+    lines.push([]); lines.push([P3_HEADING]); lines.push(['Date', 'Question', 'Marks scored', 'Marks available', 'Went badly']);
+    t3.forEach(function (x) { lines.push([localDate(x.t.at), x.title, isNum(x.t.s) ? x.t.s : '', isNum(x.t.s) ? x.t.of : '', weakText(x.p, x.t)]); });
   }
   saveFile('practice-log-' + COURSE.id + '-' + fileStem() + '.csv', '﻿' + lines.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'), 'text/csv;charset=utf-8');
   ui.msg = 'Spreadsheet downloaded. It opens in Excel, Numbers or Google Sheets.';
@@ -1311,7 +1339,127 @@ function render() {
    Never rename a paper id: it is what a student's scores are saved under. */
 PRACTICE = (Array.isArray(PRACTICE) ? PRACTICE : []).filter(function (p) { return p && p.id && p.title; });
 var PP = {}; PRACTICE.forEach(function (p) { PP[p.id] = p; });
-var PRACTICE_HEADING = TEXT.practiceHeading || 'Whole papers logged';
+var PRACTICE_HEADING = TEXT.practiceHeading || 'Whole papers logged', P3_HEADING = 'Paper 3 questions done in sessions';
+/* ---------- Paper 3 questions in sessions ----------
+   Entries with p3: true in papers/<course id>.json: one long question each, never listed as a whole paper.
+   { id, p3, title, by, of: whole paper id, q, marks, skills: [needed], more: [also used], summary, build, qp, ms, note }
+   One takes the place of two skill cards. A class file's "paper3": { "autoFrom": "YYYY-MM-DD" } puts one in by itself
+   from that date whenever neither of the last two sessions had one, which works out at one session in three.
+   The student can swap it back, or ask for one in any session. While a session is open it's in current.p3; the two
+   cards it replaced wait in current.p3.out with their schedule untouched. Scores are kept in state.p3: { id: [{ at, s, of, weak }] }. */
+var P3Q = PRACTICE.filter(function (p) { return p.p3 && (p.skills || []).length; }), P3 = {};
+P3Q.forEach(function (q) { P3[q.id] = q; });
+PRACTICE = PRACTICE.filter(function (p) { return !p.p3; });
+PP = {}; PRACTICE.forEach(function (p) { PP[p.id] = p; });
+function p3Tries(id) { return ((state.p3 || {})[id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }
+function p3Mins(q) { return Math.max(10, 5 * Math.round((q.marks * 75 / 55) / 5)); }
+// When it was last done, in a session or as part of its whole paper ('' = not yet).
+function p3DoneAt(q) {
+  var a = p3Tries(q.id).concat(q.of ? paperTries(q.of) : []).map(function (t) { return t.at; }).sort();
+  return a.length ? a[a.length - 1] : '';
+}
+// Questions whose main skills are all switched on: new ones first in the file's order, then the longest ago.
+function p3List() {
+  var open = P3Q.filter(function (q) { return q.skills.every(function (id) { return SK[id] && !S(id).locked; }); });
+  var at = {}; open.forEach(function (q) { at[q.id] = p3DoneAt(q); });
+  return open.filter(function (q) { return !at[q.id]; }).concat(open.filter(function (q) { return at[q.id]; }).sort(function (a, b) { return at[a.id] < at[b.id] ? -1 : 1; }));
+}
+// One of the next few new ones, so a class doesn't all get the same question.
+function p3Pick(seen) {
+  var list = p3List().filter(function (q) { return (seen || []).indexOf(q.id) < 0; }); if (!list.length) return null;
+  var fresh = list.filter(function (q) { return !p3DoneAt(q); }).slice(0, 4);
+  return fresh.length ? fresh[randInt(0, fresh.length - 1)] : list[0];
+}
+// Has either of the last two sessions had one? A whole Paper 3 logged since then counts too.
+function p3Recent() {
+  var two = sessionsOnly().slice(-2);
+  if (two.some(function (l) { return l.p3; })) return true;
+  return !!two.length && PRACTICE.some(function (p) { return String(p.paper) === '3' && paperTries(p.id).some(function (t) { return t.at >= two[0].at; }); });
+}
+function p3From() { var k = myClass(); return k && k.paper3 && k.paper3.autoFrom || ''; }
+function p3Auto() { var d = p3From(); return !!d && todayISO() >= d && sessionsOnly().length >= 2 && !p3Recent() && p3List().length > 0; }
+// Which cards can go: nothing started, nothing the student chose. Skills that went poorly or were just taught go last.
+function p3Spare(cur) {
+  var cost = function (it) { return it.why === 'due' ? (urgent(it.id) ? 3 : 2) : it.why === 'test' ? 1 : 0; };
+  return cur.items.filter(function (it) { return !it.rating && !it.refs.length && !it.other && it.why !== 'chosen'; })
+    .sort(function (a, b) { return cost(a) - cost(b) || cur.items.indexOf(b) - cur.items.indexOf(a); }).slice(0, Math.min(2, cur.items.length - 1));
+}
+function p3Start(auto) {
+  var cur = state.current, q = cur && !cur.p3 && p3Pick(); if (!q) return false;
+  var spare = p3Spare(cur); if (spare.length < 2) spare = [];   // most of the session is under way: add it instead
+  var out = spare.map(function (it) { return { i: cur.items.indexOf(it), it: it }; }).sort(function (a, b) { return a.i - b.i; });
+  cur.items = cur.items.filter(function (it) { return spare.indexOf(it) < 0; });
+  cur.p3 = { id: q.id, auto: !!auto, out: out, done: false, s: '', weak: [], seen: [q.id] };
+  return true;
+}
+function p3Undo() {
+  var cur = state.current; if (!cur || !cur.p3) return;
+  (cur.p3.out || []).forEach(function (o) {
+    if (o.it && SK[o.it.id] && !S(o.it.id).locked && !cur.items.some(function (it) { return it.id === o.it.id; })) cur.items.splice(Math.min(o.i, cur.items.length), 0, normItem(o.it));
+  });
+  delete cur.p3;
+}
+function p3Next() {
+  var x = state.current && state.current.p3; if (!x) return false;
+  var q = p3Pick(x.seen); if (!q) { q = p3Pick([x.id]); x.seen = [x.id]; }
+  if (!q) return false;
+  x.id = q.id; x.seen.push(q.id); x.s = ''; x.weak = []; x.done = false; return true;
+}
+function p3Ticks(q) { return q.skills.concat(q.more || []).filter(function (id, i, a) { return SK[id] && !S(id).locked && a.indexOf(id) === i; }); }
+function p3HTML() {
+  var x = state.current.p3, q = x && P3[x.id]; if (!q) return '';
+  var out = (x.out || []).filter(function (o) { return o.it && SK[o.it.id]; }).map(function (o) { return SK[o.it.id].name; }), again = p3DoneAt(q);
+  var bl = [paperLink(q.qp, 'Question'), paperLink(q.ms, 'Mark scheme')].join('');
+  return '<article class="card p3" aria-labelledby="p3-h"><div class="card-head"><span>Paper 3 question</span><span class="why">' + q.marks + ' marks, about ' + p3Mins(q) + ' minutes</span></div><div class="card-body">' +
+    '<h3 id="p3-h" tabindex="-1" data-key="p3">' + esc(q.title) + '</h3><p class="can">' + esc(q.summary) + '</p>' +
+    (again ? '<p class="note">You did this one on ' + esc(fmtShort(again)) + '. You’ve done every new question that’s open to you.</p>' : '') +
+    (bl ? '<p class="paper-btns">' + bl + '</p>' : '<p>Ask your teacher for the paper and mark scheme.</p>') +
+    '<p class="note">' + (bl ? 'By ' + esc(q.by) + '. ' : '') + (q.calc === false ? '' : 'Calculator allowed.') + (q.note ? ' ' + esc(q.note) : '') + '</p>' +
+    '<p class="note">Uses: ' + esc(p3Ticks(q).map(function (id) { return SK[id].name; }).join('; ')) + '.</p>' +
+    '<p class="note">If you’re stuck on a “show that”, take its result as true and carry on: later parts often still work.</p>' +
+    (x.done ? '' : '<p class="p3-swap"><button type="button" class="btn" data-action="p3next" data-key="p3next">Show me another</button> <button type="button" class="btn" data-action="p3undo" data-key="p3undo">' + (out.length ? 'Swap back to skills' : 'Remove') + '</button>' +
+      (out.length ? ' <span class="note">It’s in place of ' + esc(out.join('; ')) + ', which will come up again soon.</span>' : '') + '</p>') +
+    '<p class="ai-line"><button type="button" class="btn quiet inline" data-action="p3tutor" data-key="p3tutor">Prompt for AI to tutor me</button><button type="button" class="btn quiet inline" data-action="p3ai" data-key="p3ai">Prompt for AI to make a similar question</button></p>' + aiBox('p3') +
+    '<p><button type="button" class="ref slim" data-action="p3done" data-key="p3done" aria-pressed="' + !!x.done + '"><span class="tick" aria-hidden="true"></span> I’ve done this question</button></p>' +
+    (x.done ? '<div class="mk p3-mk"><span>Marks</span><span class="frac"><input type="number" min="0" max="' + q.marks + '" inputmode="numeric" aria-label="Marks scored" value="' + (isNum(x.s) ? esc(x.s) : '') + '" data-action="p3mark" data-key="p3mark"><span aria-hidden="true">/</span><b>' + q.marks + '</b></span> <span class="note">optional</span></div>' +
+      '<p class="rate-q">Did any of these go badly? <span class="note">Ones you tick come back in your next sessions.</span></p><div class="slips" role="group" aria-label="Skills that went badly">' + p3Ticks(q).map(function (id) {
+        return '<button type="button" class="chip" data-action="p3weak" data-s="' + esc(id) + '" aria-pressed="' + (x.weak.indexOf(id) > -1) + '" data-key="p3w-' + esc(id) + '">' + esc(SK[id].name) + '</button>'; }).join('') + '</div>' : '') +
+    (TEXT.p3Held ? '<p class="note">' + esc(TEXT.p3Held) + '</p>' : '') + '</div></article>';
+}
+// In a session without one: the offer to swap one in.
+function p3Offer() {
+  var q = p3List()[0]; if (!q) return '';
+  var swap = p3Spare(state.current).length === 2;
+  return '<div class="paper-entry"><button type="button" class="btn" data-action="p3add" data-key="p3add">' + (swap ? 'Swap two skills for a Paper 3 question' : 'Add a Paper 3 question') + '</button> <span class="note">One long question, about 35 minutes.' + (swap ? ' You can swap it back.' : '') + '</span></div>';
+}
+function p3Brief(q) {
+  return ['About the question: ' + q.summary, 'How its parts build: ' + q.build + '.', 'Length: ' + q.marks + ' marks, about ' + p3Mins(q) + ' minutes. ' + (q.calc === false ? 'No calculator.' : 'Calculator (GDC) allowed.'), 'Skills it uses: ' + q.skills.concat(q.more || []).filter(function (id) { return SK[id]; }).map(function (id) { return SK[id].name; }).join('; ') + '.'].join('\n');
+}
+function p3Prompt(q) {
+  var off = active().length < COURSE.skills.length ? COURSE.skills.filter(function (s) { return S(s.id).locked && !s.optional; }).map(function (s) { return s.name; }) : [];
+  return 'I’m a student studying ' + (COURSE.aiCourse || COURSE.title) + '. Write me one new Paper 3 question: a long investigation that leads me step by step to something I haven’t met before. I’ve just worked on the one described here, and I want one that’s like it in style and level but on a different idea.\n\n' + p3Brief(q) + '\n\n' +
+    ['How to write it:',
+    '- Use a different situation, different functions and different numbers. Don’t reproduce or lightly change a real exam question.',
+    '- Introduce any new idea or definition in the question, so I only need what’s in the course.',
+    '- Start with easy parts on a specific case, then look for a pattern, then make a general statement, prove it, and finish by using it or testing its limits.',
+    '- Give key results as “show that”, so I can carry on if I get stuck. Use “hence” when a part needs the one before.',
+    '- Use the exam’s command terms, and show the marks for each part. Aim for 25 to 30 marks.',
+    '- Before you show me, solve the whole question yourself and check every result with a second method or with numbers. Fix anything that doesn’t work.',
+    '- Give me the question only. Keep the answers hidden until I ask.',
+    '- When I ask, give a full markscheme with method and answer marks, and the common mistakes. If I share my working, mark it part by part, and follow through my earlier errors the way an examiner would.'].join('\n') +
+    (off.length ? '\n- I haven’t been taught these yet, so leave them out: ' + off.join('; ') + '.' : '') + (TEXT.p3Ai ? '\n' + TEXT.p3Ai : '');
+}
+function p3Tutor(q) {
+  return 'I’m a student studying ' + (COURSE.aiCourse || COURSE.title) + '. Please tutor me through a Paper 3 question I’m working on: ' + q.title + '. I’ll paste it or add a photo.\n\n' + p3Brief(q) + '\n\n' +
+    ['How to tutor me:',
+    '- First ask which part I’m on and what I’ve tried. Don’t solve it for me.',
+    '- Ask me what the earlier parts have shown and how they might help here. That’s the main skill in Paper 3.',
+    '- If I’m stuck, give one small hint, wait for my answer, and check it before moving on.',
+    '- If I’ve made a mistake, ask a short question that helps me see it.',
+    '- If I can’t do a “show that”, help me carry on using its result, then come back to it.',
+    '- Say what earns the marks. If a mark scheme I share disagrees with your working, check both carefully before deciding which is right.',
+    '- At the end, ask me to sum up what the whole question was about in two sentences. Then give me one short part like the hardest one, with new numbers, to try on my own.'].join('\n') + (TEXT.p3Ai ? '\n' + TEXT.p3Ai : '');
+}
 function paperTries(id) { return ((state.papers || {})[id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }
 function paperQs(p) { var q = p.questions || []; return q.some(function (x) { return (x.skills || []).length; }) ? q : []; }
 // The skills a ticked question brings back.
@@ -1323,11 +1471,11 @@ function paperLocked(p) {
 }
 function joinNames(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
 function pct(t) { return t.of ? t.s / t.of : 0; }
-function scoreText(t) { return t.g ? 'grade ' + t.s : t.s + ' out of ' + t.of + (t.of ? ' (' + Math.round(100 * pct(t)) + '%)' : ''); }
+function scoreText(t) { return !isNum(t.s) ? 'done' : t.g ? 'grade ' + t.s : t.s + ' out of ' + t.of + (t.of ? ' (' + Math.round(100 * pct(t)) + '%)' : ''); }
 // What a try's ticks mean in words: question numbers, or skill names when the paper isn't split into questions.
 function weakText(p, t) {
   if (!t.weak || !t.weak.length) return '';
-  if (p && paperQs(p).length) return t.weak.map(qName).join(', ');
+  if (p && !p.p3 && paperQs(p).length) return t.weak.map(qName).join(', ');
   return t.weak.map(function (id) { return SK[id] ? SK[id].name : id; }).join(', ');
 }
 function paperLink(url, label) { return url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : ''; }
@@ -1344,10 +1492,14 @@ function paperHTML(p) {
     (meta ? '<p class="note">' + esc(meta) + (p.by ? ' · by ' + esc(p.by) : '') + '</p>' : (p.by ? '<p class="note">By ' + esc(p.by) + '</p>' : '')) +
     (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '') +
     (locked.length ? '<p class="note paper-locked">Includes ' + esc(joinNames(locked)) + ', which you haven’t been taught yet.</p>' : '') +
-    done +
+    done + p3Met(p) +
     '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') + paperLink(p.ms2, esc(p.ms2label || 'Second mark scheme')) +
     '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' +
     (open ? paperForm(p) : '') + '</li>';
+}
+function p3Met(p) {
+  var a = P3Q.filter(function (q) { return q.of === p.id && p3Tries(q.id).length; }).map(function (q) { return 'Q' + q.q + ' (' + fmtShort(p3Tries(q.id).slice(-1)[0].at) + ')'; });
+  return a.length ? '<p class="note">You’ve done ' + esc(joinNames(a)) + ' in a session.</p>' : '';
 }
 function paperForm(p) {
   var qs = paperQs(p), total = p.marks || '';
@@ -1407,6 +1559,14 @@ function paperEntry() {
   if (!PRACTICE.length) return '';
   return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Whole paper practice</button> <span class="note">' + esc(TEXT.papersEntry || 'Choose a whole paper to do, or log one you’ve done.') + '</span></div>';
 }
+// Skills that went badly in a paper or a Paper 3 question come back as "did poorly", two a session.
+function bringBack(ids, base, at) {
+  ids.forEach(function (id, i) {
+    var sk = S(id), due = base + 1 + Math.floor(i / 2);
+    sk.due = sk.st === 'review' && sk.due != null && sk.due < due ? Math.max(sk.due, base + 1) : due;
+    sk.st = 'review'; sk.last = { n: base, r: 'again', at: at }; sk.n = (sk.n || 0) + 1;
+  });
+}
 function savePaper(p, date, score, of, weak) {
   var at = date === todayISO() ? nowISO() : new Date(date + 'T12:00:00').toISOString();
   var papers = state.papers = state.papers || {};
@@ -1423,11 +1583,7 @@ function savePaper(p, date, score, of, weak) {
     });
   });
   var base = state.current ? state.current.n : state.session - 1;
-  ids.forEach(function (id, i) {
-    var sk = S(id), due = base + 1 + Math.floor(i / 2);
-    sk.due = sk.st === 'review' && sk.due != null && sk.due < due ? sk.due : due;
-    sk.st = 'review'; sk.last = { n: base, r: 'again', at: at }; sk.n = (sk.n || 0) + 1;
-  });
+  bringBack(ids, base, at);
   if (ids.length) state.log.push({ n: base, at: at, extra: true, paper: p.id, items: ids.map(function (id) {
     var it = { id: id, why: 'paper', r: 'again', refs: [], other: null, slips: [], marks: {} };
     if (from[id].length) it.paper = { t: p.title, q: from[id] }; else it.other = { cat: '', text: p.title + ' (whole paper)', n: 1 };
@@ -1442,18 +1598,19 @@ function savePaper(p, date, score, of, weak) {
   if (extra.length) msg += ' Not in your sessions unless you switch it on in All skills: ' + name(extra).join('; ') + '.';
   return msg;
 }
-function allTries() {
-  var out = [];
-  Object.keys(state.papers || {}).forEach(function (id) { (state.papers[id] || []).forEach(function (t) { out.push({ id: id, p: PP[id], title: PP[id] ? PP[id].title : id, t: t }); }); });
+// p3: true gives Paper 3 questions done in sessions instead of whole papers.
+function allTries(p3) {
+  var out = [], from = (p3 ? state.p3 : state.papers) || {}, by = p3 ? P3 : PP;
+  Object.keys(from).forEach(function (id) { (from[id] || []).forEach(function (t) { out.push({ id: id, p: by[id], title: by[id] ? by[id].title : id, t: t }); }); });
   return out.sort(function (a, b) { return a.t.at < b.t.at ? 1 : -1; });
 }
 // Table for My practice (with delete) and Show my teacher (without).
-function paperTable(canDelete) {
-  var list = allTries(); if (!list.length) return '';
-  return '<section class="block"><h3>' + esc(PRACTICE_HEADING) + '</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Date</th><th>Paper</th><th class="num">Score</th><th>Went badly</th>' + (canDelete ? '<th><span class="sr">Delete</span></th>' : '') + '</tr></thead><tbody>' +
+function paperTable(canDelete, p3) {
+  var list = allTries(p3); if (!list.length) return '';
+  return '<section class="block"><h3>' + esc(p3 ? P3_HEADING : PRACTICE_HEADING) + '</h3><div class="table-wrap"><table class="grid"><thead><tr><th>Date</th><th>' + (p3 ? 'Question' : 'Paper') + '</th><th class="num">Score</th><th>Went badly</th>' + (canDelete ? '<th><span class="sr">Delete</span></th>' : '') + '</tr></thead><tbody>' +
     list.map(function (x) {
       var key = x.id + '|' + x.t.at, asking = ui.paperDel === key;
-      return '<tr><td class="nowrap">' + esc(fmtDay(x.t.at)) + '</td><td>' + esc(x.title) + '</td><td class="num">' + (x.t.g ? 'Grade ' + x.t.s : x.t.s + '/' + x.t.of) + '</td><td>' + (esc(weakText(x.p, x.t)) || '<span class="note">Nothing ticked</span>') + '</td>' +
+      return '<tr><td class="nowrap">' + esc(fmtDay(x.t.at)) + '</td><td>' + esc(x.title) + '</td><td class="num">' + (x.t.g ? 'Grade ' + x.t.s : isNum(x.t.s) ? x.t.s + '/' + x.t.of : '') + '</td><td>' + (esc(weakText(x.p, x.t)) || '<span class="note">Nothing ticked</span>') + '</td>' +
         (canDelete ? '<td>' + (asking ? '<span class="note">Delete this score? The skills it brought back stay as they are.</span> <button type="button" class="btn quiet inline danger" data-action="paperdel-yes" data-id="' + esc(key) + '">Delete</button> <button type="button" class="btn quiet inline" data-action="paperdel" data-id="">Cancel</button>'
           : '<button type="button" class="btn quiet inline" data-action="paperdel" data-id="' + esc(key) + '" aria-label="Delete ' + esc(x.title) + ' score">Delete</button>') + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table></div></section>';
@@ -1502,7 +1659,13 @@ document.addEventListener('click', function (e) {
     case 'start':
       ui.justDone = null;
       if (!active().length) { ui.msg = 'Every skill is switched off. Switch on what you’ve been taught in All skills first.'; break; }
-      buildSession(); break;
+      var w3 = b.getAttribute('data-p3'); buildSession(w3 === '1' ? true : w3 === '0' ? false : undefined); break;
+    case 'p3add': if (!p3Start(false)) ui.msg = 'No Paper 3 questions are open to you yet.'; else { ui.focusKey = 'p3'; save(); } break;
+    case 'p3undo': p3Undo(); ui.ai = null; save(); ui.msg = 'Paper 3 question taken out.'; break;
+    case 'p3next': if (!p3Next()) ui.msg = 'That’s the only one open to you right now.'; ui.ai = null; ui.focusKey = 'p3'; save(); break;
+    case 'p3done': if (cur && cur.p3) { cur.p3.done = !cur.p3.done; if (cur.p3.done) ui.focusKey = 'p3mark'; ui.confirmFinish = false; save(); } break;
+    case 'p3weak': if (cur && cur.p3) { var wk = b.getAttribute('data-s'), wi = cur.p3.weak.indexOf(wk); if (wi > -1) cur.p3.weak.splice(wi, 1); else cur.p3.weak.push(wk); save(); } break;
+    case 'p3ai': case 'p3tutor': if (cur && cur.p3 && P3[cur.p3.id]) { askAI('p3', [], 0, null, (a === 'p3ai' ? p3Prompt : p3Tutor)(P3[cur.p3.id])); ui.ai.tutor = a === 'p3tutor'; ui.focusKey = 'ai-text'; } break;
     case 'pick':
       var sc = b.getAttribute('data-scope'), sel = getSel(sc, b.getAttribute('data-k')), r = b.getAttribute('data-ref');
       if (!sel) break;
@@ -1515,7 +1678,7 @@ document.addEventListener('click', function (e) {
     case 'remove': cur.items.splice(i, 1); save(); break;
     case 'add': if (!addCard()) ui.msg = 'No more skills are available to add right now.'; break;
     case 'finish':
-      if (cur.items.some(function (it) { return !it.rating; })) { ui.confirmFinish = true; break; }
+      if (cur.items.some(function (it) { return !it.rating; }) || cur.p3 && P3[cur.p3.id] && !cur.p3.done) { ui.confirmFinish = true; break; }
       ui.justDone = finishSession(); ui.confirmFinish = false; window.scrollTo(0, 0); break;
     case 'finish-yes': ui.justDone = finishSession(); ui.confirmFinish = false; window.scrollTo(0, 0); break;
     case 'finish-cancel': ui.confirmFinish = false; break;
@@ -1544,9 +1707,9 @@ document.addEventListener('click', function (e) {
       var pid = b.getAttribute('data-id'); ui.paper = ui.paper === pid ? null : pid; if (ui.paper) ui.focusKey = 'ps-' + pid; break;
     case 'paperdel': ui.paperDel = b.getAttribute('data-id') || null; break;
     case 'paperdel-yes':
-      var bits = b.getAttribute('data-id').split('|'), arr = (state.papers || {})[bits[0]] || [];
-      state.papers[bits[0]] = arr.filter(function (t) { return t.at !== bits[1]; });
-      if (!state.papers[bits[0]].length) delete state.papers[bits[0]];
+      var bits = b.getAttribute('data-id').split('|'), store = (P3[bits[0]] ? state.p3 : state.papers) || {}, arr = store[bits[0]] || [];
+      store[bits[0]] = arr.filter(function (t) { return t.at !== bits[1]; });
+      if (!store[bits[0]].length) delete store[bits[0]];
       ui.paperDel = null; save(); ui.msg = 'Score deleted. The skills it brought back stay as they are.'; break;
     case 'lograte':
       var lid2 = b.getAttribute('data-id'), lr = b.getAttribute('data-r'), draft = ui.logDraft && ui.logDraft.id === lid2 ? ui.logDraft : null;
@@ -1630,6 +1793,7 @@ document.addEventListener('input', function (e) {
     if (t.value === '') delete x.mk; else x.mk = Math.max(0, Math.min(999, Math.round(+t.value * 2) / 2));
     save(); return;
   }
+  if (act === 'p3mark') { var c3 = state.current && state.current.p3; if (c3 && P3[c3.id]) { c3.s = t.value === '' ? '' : Math.max(0, Math.min(P3[c3.id].marks, Math.round(+t.value * 2) / 2)); save(); } return; }
   if (act !== 'otherfield' && act !== 'mark') return;
   var sc = t.getAttribute('data-scope'), k = t.getAttribute('data-k'), sel = getSel(sc, k), f = t.getAttribute('data-f');
   if (!sel) return;
@@ -1693,7 +1857,7 @@ document.addEventListener('submit', function (e) {
 });
 
 /* Hook for testing in the browser console. */
-window.RetrievalTracker = { get state() { return state; }, course: COURSE, classes: CLASSES, aiPrompt: aiPrompt, markTotals: markTotals, weakReason: weakReason, goingWell: goingWell, slipCounts: slipCounts, setClass: setClass, applyClass: applyClass, upcoming: upcoming, config: CFG, buildSession: buildSession, nextItem: nextItem, focus: focus, focusCounts: focusCounts, finishSession: finishSession, addCard: addCard, setTaught: setTaught, setTaughtMany: setTaughtMany, logPractice: logPractice, allRows: allRows, getSel: getSel, summaryText: summaryText, render: render, showRecent: showRecent, visibleRefs: visibleRefs };
+window.RetrievalTracker = { p3Questions: P3Q, p3List: p3List, p3Auto: p3Auto, p3Undo: p3Undo, p3Prompt: p3Prompt, p3Tutor: p3Tutor, get state() { return state; }, course: COURSE, classes: CLASSES, aiPrompt: aiPrompt, markTotals: markTotals, weakReason: weakReason, goingWell: goingWell, slipCounts: slipCounts, setClass: setClass, applyClass: applyClass, upcoming: upcoming, config: CFG, buildSession: buildSession, nextItem: nextItem, focus: focus, focusCounts: focusCounts, finishSession: finishSession, addCard: addCard, setTaught: setTaught, setTaughtMany: setTaughtMany, logPractice: logPractice, allRows: allRows, getSel: getSel, summaryText: summaryText, render: render, showRecent: showRecent, visibleRefs: visibleRefs };
 
 render();
 }
