@@ -55,7 +55,7 @@ As in the tracker design doc (hub: `backups/projects/student-retrieval-tracker/2
 - Students pick their class once (setup, or a prompt for anyone who arrives by restoring a backup). They can change it from the footer; progress is kept.
 - Skills in `taught` (or in a `taughtTopics` topic) switch on automatically, once each. A skill the student switches off stays off. A brand-new student gets exactly the class's taught skills; anyone with progress only ever gains skills.
 - Several new skills at once join the queue; a few join as "just taught" (they come up next session). Students see a banner naming them.
-- `dates` show as "Coming up for your class" (tests and exams in the next 10 weeks). Checkpoints and topics feed later features (test focus, Show my teacher).
+- `dates` show as "Coming up for your class" (tests and exams in the next 10 weeks). A date may have `until` (such as mocks lasting weeks), so it stays listed, marked "on now". Checkpoints and topics feed later features (test focus, Show my teacher).
 - To teach a new topic: add it to the class file and push. Students get it next time they open the page.
 
 ## Features 2–5 (30 Nov 2026)
@@ -93,9 +93,9 @@ None of these changed the shape of saved data in a way that needs a version bump
 - A student can turn it off per test: `state.focusOff` holds the date's `id`. Give every test date an `id`, and keep it when the day changes. No change to the shape of saved data.
 - To release: copy `next/assets/` over `assets/`, run the build, check, push.
 
-## Practice papers (24 Dec 2026: in `next/`, waiting for Matt)
+## Whole paper practice (24 Dec 2026: in `next/`, waiting for Matt)
 
-- A page with `data-papers` shows a "Practice papers" button on Today. The list comes from `papers/<course id>.json`: `{ id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills, all }] }`.
+- A page with `data-papers` shows a "Whole paper practice" card on Today, for choosing a paper to do as well as logging one. Everything logged says "whole paper", whether it was a past exam or not. The list comes from `papers/<course id>.json`: `{ id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills, all }] }`.
 - A student logs a score and ticks what went badly. The ticked question's main skill (every skill if `all`) is rated "did poorly" and comes back, at most two per session.
 - `grade: true` (AA HL unit tests) asks for a grade from 1 to 7 in place of a score, and `q` is a section name. With no `questions`, the student ticks skills.
 - Saved as `state.papers`, an optional field. Paper ids are never renamed.

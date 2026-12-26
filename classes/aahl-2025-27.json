@@ -71,6 +71,7 @@
   {
    "id": "mocks-jan-2027",
    "date": "2027-01-04",
+   "until": "2027-01-22",
    "kind": "mock",
    "label": "Mock exams (4 to 22 January)"
   },

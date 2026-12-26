@@ -495,12 +495,12 @@ function classDates() {
 function classExam() { var k = myClass(); var e = k && (k.dates || []).filter(function (d) { return d.kind === 'exam'; })[0]; return e || null; }
 function upcoming(kinds) {
   var k = myClass(); if (!k) return [];
-  return classDates().filter(function (d) { return d.date >= todayISO() && (!kinds || kinds.indexOf(d.kind) > -1); })
+  return classDates().filter(function (d) { return (d.until || d.date) >= todayISO() && (!kinds || kinds.indexOf(d.kind) > -1); })
     .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
 }
 function whenText(ymd) {
   var n = daysTo(ymd), d = new Date(ymd + 'T00:00:00').toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
-  return d + (n === 0 ? ', today' : n === 1 ? ', tomorrow' : n < 15 ? ', in ' + n + ' days' : ', in ' + Math.round(n / 7) + ' weeks');
+  return d + (n < 0 ? ', on now' : n === 0 ? ', today' : n === 1 ? ', tomorrow' : n < 15 ? ', in ' + n + ' days' : ', in ' + Math.round(n / 7) + ' weeks');
 }
 function comingUp() {
   var list = upcoming(['topic-test', 'end-of-year', 'exam', 'mock']).filter(function (d) { return daysTo(d.date) <= 70; }).slice(0, 3);
@@ -589,7 +589,7 @@ function refLinks(r) {
 }
 /* ---------- What was practised ---------- */
 function otherText(o) { return (o.cat || 'Other practice') + (o.text ? ': ' + o.text : '') + ((o.n || 1) > 1 ? ' (×' + o.n + ')' : ''); }
-function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (practice paper)'); return a.join('; '); }
+function whatText(it) { var a = (it.refs || []).slice(); if (it.other) a.push(otherText(it.other)); if (it.paper) a.push(it.paper.t + ' ' + it.paper.q.map(qName).join(', ') + ' (whole paper)'); return a.join('; '); }
 function qName(q) { return /^\d/.test(q) ? 'Q' + q : String(q); }   // unit tests are split into named sections
 function marksText(it) { var t = markTotals(it); return t ? t.s + '/' + t.of + ' marks' : ''; }
 function slipsText(it) { return (it.slips || []).map(function (x) { return SLIP[x] ? SLIP[x].short || SLIP[x].label : x; }).join(', '); }
@@ -608,7 +608,7 @@ function allRows() {
   state.log.forEach(function (l) {
     l.items.forEach(function (it) {
       var sk = SK[it.id]; if (!sk) return;
-      rows.push({ at: l.at, where: l.paper ? (PP[l.paper] && PP[l.paper].past ? 'Past paper' : 'Practice paper') : l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
+      rows.push({ at: l.at, where: l.paper ? 'Whole paper' : l.extra ? 'Extra practice' : 'Session ' + l.n, extra: !!l.extra, sk: sk, r: it.r, it: it, q: qCount(it) });
     });
   });
   return rows.reverse();
@@ -970,7 +970,7 @@ function viewStart() {
     var c = ui.justDone.counts;
     html += '<h2>Session ' + ui.justDone.n + ' done</h2><ul class="done-list">' +
       (c.again ? '<li><span class="dot again"></span>' + plural(c.again, 'skill comes', 'skills come') + ' back next session.</li>' : '') +
-      (c.soon ? '<li><span class="dot soon"></span>' + plural(c.soon, 'skill comes', 'skills come') + ' back in ' + (focus() ? CFG.focusGap[0] : CFG.decentGap[0]) + '–' + CFG.decentGap[1] + ' sessions.</li>' : '') +
+      (c.soon ? '<li><span class="dot soon"></span>' + plural(c.soon, 'skill comes', 'skills come') + ' back in ' + (focus() ? CFG.focusGap[0] : CFG.decentGap[0]) + '–' + (focus() && focus().all ? CFG.focusGap[1] : CFG.decentGap[1]) + ' sessions.</li>' : '') +
       (c.good ? '<li><span class="dot good"></span>' + plural(c.good, 'skill goes', 'skills go') + ' to the back of the queue.</li>' : '') +
       (c.skipped ? '<li><span class="dot"></span>' + plural(c.skipped, 'skill was', 'skills were') + ' skipped and stay where they were.</li>' : '') +
       '</ul><p>Start the next one whenever you’re ready, or come back later.</p>';
@@ -1155,7 +1155,7 @@ function viewTeacher() {
 
   var full = state.log;
   html += '<section class="block"><h3>Practice log</h3>' + (full.length ? '<div class="log">' + full.slice().reverse().slice(0, ui.allLog ? full.length : 15).map(function (l) {
-    return '<div class="entry"><h4>' + (l.paper ? 'From a practice paper' : l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
+    return '<div class="entry"><h4>' + (l.paper ? 'From a whole paper' : l.extra ? 'Extra practice, logged outside a session' : 'Session ' + l.n) + '<span>' + esc(fmtDay(l.at)) + '</span></h4><ul>' + l.items.map(function (it) {
       var sk = SK[it.id]; if (!sk) return '';
       return '<li><span class="dot ' + (it.r || '') + '"></span>' + esc(sk.name) + ': ' + (it.r ? esc(RATING[it.r].word.toLowerCase()) : 'skipped') + (whatText(it) ? ' <span class="q">' + esc(whatText(it)) + '</span>' : '') + (extraText(it) ? ' <span class="q">' + esc(extraText(it)) + '</span>' : '') + '</li>';
     }).join('') + '</ul></div>';
@@ -1302,7 +1302,7 @@ function render() {
 }
 
 /* ---------- Practice papers ----------
-   Whole practice papers (not past exams) that students sit on paper and mark themselves, then log here:
+   Whole papers (past exams and practice papers) that students choose, do on paper, mark themselves and log here:
    a score, and ticks for the questions that went badly. The main skill of each ticked question comes back
    as "did poorly", two skills a session. data: papers/<course id>.json, a list of
    { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills: [ids], all }] }.
@@ -1311,7 +1311,7 @@ function render() {
    Never rename a paper id: it is what a student's scores are saved under. */
 PRACTICE = (Array.isArray(PRACTICE) ? PRACTICE : []).filter(function (p) { return p && p.id && p.title; });
 var PP = {}; PRACTICE.forEach(function (p) { PP[p.id] = p; });
-var PRACTICE_HEADING = TEXT.practiceHeading || 'Practice papers (not past exams)';
+var PRACTICE_HEADING = TEXT.practiceHeading || 'Whole papers logged';
 function paperTries(id) { return ((state.papers || {})[id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }
 function paperQs(p) { var q = p.questions || []; return q.some(function (x) { return (x.skills || []).length; }) ? q : []; }
 // The skills a ticked question brings back.
@@ -1366,7 +1366,7 @@ function paperForm(p) {
     (p.grade ? '<label><span>Your grade (1 to ' + total + ', from the mark scheme)</span><span class="frac"><input type="number" name="score" required min="1" max="' + total + '" step="1" inputmode="numeric" data-key="ps-' + esc(p.id) + '"><input type="hidden" name="of" value="' + total + '"></span></label></div>' :
     '<label><span>Your score</span><span class="frac"><input type="number" name="score" required min="0"' + (total ? ' max="' + total + '"' : '') + ' step="0.5" inputmode="decimal" data-key="ps-' + esc(p.id) + '"><span aria-hidden="true">/</span>' +
     (total ? '<b>' + total + '</b><input type="hidden" name="of" value="' + total + '">' : '<input type="number" name="of" required min="1" max="300" inputmode="numeric" aria-label="Out of">') + '</span></label></div>') +
-    '<fieldset><legend>Tick any ' + (qs.length && qs[0].all ? 'sections' : qs.length ? 'questions' : 'skills') + ' that went badly</legend>' + ticks + '</fieldset>' +
+    '<fieldset><legend>Tick any ' + (qs.length && p.grade ? 'sections' : qs.length ? 'questions' : 'skills') + ' that went badly</legend>' + ticks + '</fieldset>' +
     '<button type="submit" class="btn primary">Save</button></form>';
 }
 // Papers may be in named sections (paper.section); TEXT.paperSections gives each a note and a button label.
@@ -1379,16 +1379,16 @@ function paperSections() {
 }
 function paperCard() {
   var secs = paperSections(), go = function (label, sec) { return '<button type="button" class="btn primary" data-action="go" data-view="papers"' + (sec ? ' data-sec="' + esc(sec) + '"' : '') + ' data-key="papers' + (sec ? '-' + esc(sec) : '') + '">' + esc(label) + '</button>'; };
-  return '<div class="start paper-start"><h2>Done a whole paper?</h2><p>' + esc(TEXT.papersCard || TEXT.papersEntry || 'Log a practice paper or unit test here. What went badly comes back in your sessions.') + '</p>' +
-    '<div class="paper-go">' + (secs.length ? secs.map(function (x) { return go(x.button, x.name); }).join('') : go('Practice papers')) + '</div></div>';
+  return '<div class="start paper-start"><h2>Whole paper practice</h2><p>' + esc(TEXT.papersCard || TEXT.papersEntry || 'Choose a whole paper to do, or log one you’ve done. What went badly comes back in your sessions.') + '</p>' +
+    '<div class="paper-go">' + (secs.length ? secs.map(function (x) { return go(x.button, x.name); }).join('') : go('Whole papers')) + '</div></div>';
 }
 function viewPapers() {
   var groups = [], by = {}, secs = paperSections(), at = null;
   PRACTICE.forEach(function (p) { var g = p.group || 'Practice papers'; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(p); });
-  var intro = TEXT.papersIntro ? esc(TEXT.papersIntro) : (secs.length ? 'Do a whole paper, mark it with the mark scheme, then log your score here' : 'These are <b>practice papers, not past exam papers</b>. Do one on paper, mark it with the mark scheme, then log your score here') +
+  var intro = TEXT.papersIntro ? esc(TEXT.papersIntro) : 'Choose a paper and do it, or log one you’ve already done. Mark it with the mark scheme, then put your score here' +
     (PRACTICE.some(function (p) { return p.grade; }) ? ' (for a unit test, your grade)' : '') + '. Whatever went badly comes back in your sessions.';
   return '<p><button type="button" class="btn quiet" data-action="go" data-view="today">← Back to Today</button></p>' +
-    '<div class="t-head"><h2>' + (secs.length ? 'Whole papers' : 'Practice papers') + '</h2></div><p class="skills-intro">' + intro + '</p>' +
+    '<div class="t-head"><h2>Whole paper practice</h2></div><p class="skills-intro">' + intro + '</p>' +
     '<p class="status" role="status" id="paper-msg">' + esc(ui.msg) + '</p>' +
     groups.map(function (g, i) {
       var list = by[g], did = list.filter(function (p) { return paperTries(p.id).length; }).length, head = '';
@@ -1405,7 +1405,7 @@ function viewPapers() {
 }
 function paperEntry() {
   if (!PRACTICE.length) return '';
-  return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Practice papers</button> <span class="note">' + esc(TEXT.papersEntry || 'Done a whole practice paper or unit test? Log it here.') + '</span></div>';
+  return '<div class="paper-entry"><button type="button" class="btn" data-action="go" data-view="papers" data-key="papers">Whole paper practice</button> <span class="note">' + esc(TEXT.papersEntry || 'Choose a whole paper to do, or log one you’ve done.') + '</span></div>';
 }
 function savePaper(p, date, score, of, weak) {
   var at = date === todayISO() ? nowISO() : new Date(date + 'T12:00:00').toISOString();
@@ -1430,7 +1430,7 @@ function savePaper(p, date, score, of, weak) {
   });
   if (ids.length) state.log.push({ n: base, at: at, extra: true, paper: p.id, items: ids.map(function (id) {
     var it = { id: id, why: 'paper', r: 'again', refs: [], other: null, slips: [], marks: {} };
-    if (from[id].length) it.paper = { t: p.title, q: from[id] }; else it.other = { cat: '', text: p.title + ' (practice paper)', n: 1 };
+    if (from[id].length) it.paper = { t: p.title, q: from[id] }; else it.other = { cat: '', text: p.title + ' (whole paper)', n: 1 };
     return it;
   }) });
   save();
