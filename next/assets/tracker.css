@@ -359,6 +359,11 @@ form.banner.classform p { margin: 0 0 8px; }
 
 /* Practice papers */
 .paper-entry { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 20px; max-width: 720px; }
+.today-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.today-pair .start { max-width: none; }
+@media (max-width: 760px) { .today-pair { grid-template-columns: 1fr; } }
+.paper-go { display: flex; flex-wrap: wrap; gap: 10px; }
+.psection { margin: 28px 0 6px; font-size: 1.35rem; scroll-margin-top: 12px; }
 .pgroup { margin: 0 0 14px; max-width: 760px; }
 .pgroup > summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; padding: 8px 0; }
 .papers { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
