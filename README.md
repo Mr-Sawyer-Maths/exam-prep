@@ -99,6 +99,8 @@ None of these changed the shape of saved data in a way that needs a version bump
 - A student logs a score and ticks what went badly. The ticked question's main skill (every skill if `all`) is rated "did poorly" and comes back, at most two per session.
 - `grade: true` (AA HL unit tests) asks for a grade from 1 to 7 in place of a score, and `q` is a section name. With no `questions`, the student ticks skills.
 - Saved as `state.papers`, an optional field. Paper ids are never renamed.
+- A paper may name a `section` (a heading; `text.paperSections` in the course file gives its note and the button on Today) and `past: true` (a real past paper: codes, marks and skills only, no links).
+- A course with `settings.starters: false` locks nothing: sheet and past paper questions come mixed, a sheet question first. A sheet may name its `key`, which its question ids start with (`MAA 1.2-1.3 Q3`).
 - AA HL's list is built by the hub's `exam-prep/aahl-build/papers.py`; 0606's by `exam-prep/0606-build/build.py`.
 
 ## Making a change
