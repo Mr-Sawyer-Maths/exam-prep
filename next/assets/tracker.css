@@ -371,6 +371,16 @@ form.banner.classform p { margin: 0 0 8px; }
 .paper h4 { margin: 0 0 2px; font-size: 1.05rem; }
 .paper p { margin: 0 0 6px; }
 .paper-locked { color: var(--soon); }
+.paper-before { border-left: 4px solid var(--soon); background: var(--soon-bg); border-radius: 0 6px 6px 0; padding: 8px 12px; margin: 8px 0; max-width: 44em; }
+.paper-before p { margin: 0 0 2px; }
+.paper-before ul, .paper-fixes ul { margin: 0; padding-left: 20px; }
+.paper-before li, .paper-fixes li { margin: 4px 0; overflow-wrap: anywhere; }
+.paper-fixes { margin-top: 8px; max-width: 44em; }
+.paper-fixes > summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
+.paper-fixes > summary .note { font-weight: 400; }
+.paper-fixes > p { margin: 6px 0; }
+.root { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+.paper .paper-unchecked { margin-top: 8px; }
 .paper-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
 .paper-btns .btn { min-height: 44px; }
 .btn.primary-line { border-color: var(--pen); color: var(--pen); font-weight: 700; }

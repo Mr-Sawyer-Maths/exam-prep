@@ -1333,7 +1333,8 @@ function render() {
    Whole papers (past exams and practice papers) that students choose, do on paper, mark themselves and log here:
    a score, and ticks for the questions that went badly. The main skill of each ticked question comes back
    as "did poorly", two skills a session. data: papers/<course id>.json, a list of
-   { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, questions: [{ q, marks, skills: [ids], all }] }.
+   { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, before, fixes, slips, checked,
+   questions: [{ q, marks, skills: [ids], all }] }.
    grade: true means the student logs a grade from 1 to marks. A question with all: true (a unit test
    section) brings back every skill listed, not just the first.
    Never rename a paper id: it is what a student's scores are saved under. */
@@ -1414,7 +1415,7 @@ function p3HTML() {
     '<h3 id="p3-h" tabindex="-1" data-key="p3">' + esc(q.title) + '</h3><p class="can">' + esc(q.summary) + '</p>' +
     (again ? '<p class="note">You did this one on ' + esc(fmtShort(again)) + '. You’ve done every new question that’s open to you.</p>' : '') +
     (bl ? '<p class="paper-btns">' + bl + '</p>' : '<p>Ask your teacher for the paper and mark scheme.</p>') +
-    '<p class="note">' + (bl ? 'By ' + esc(q.by) + '. ' : '') + (q.calc === false ? '' : 'Calculator allowed.') + (q.note ? ' ' + esc(q.note) : '') + '</p>' +
+    '<p class="note">' + (bl ? 'By ' + esc(q.by) + '. ' : '') + (q.calc === false ? '' : 'Calculator allowed.') + (q.note ? ' ' + esc(q.note) : '') + '</p>' + beforeHTML(q) + fixesHTML(q) +
     '<p class="note">Uses: ' + esc(p3Ticks(q).map(function (id) { return SK[id].name; }).join('; ')) + '.</p>' +
     '<p class="note">If you’re stuck on a “show that”, take its result as true and carry on: later parts often still work.</p>' +
     (x.done ? '' : '<p class="p3-swap"><button type="button" class="btn" data-action="p3next" data-key="p3next">Show me another</button> <button type="button" class="btn" data-action="p3undo" data-key="p3undo">' + (out.length ? 'Swap back to skills' : 'Remove') + '</button>' +
@@ -1479,6 +1480,22 @@ function weakText(p, t) {
   return t.weak.map(function (id) { return SK[id] ? SK[id].name : id; }).join(', ');
 }
 function paperLink(url, label) { return url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : ''; }
+// Mistakes found in a paper (before, fixes, slips, checked). Problems in a question show before the student starts;
+// mark scheme corrections stay closed until they open them. checked: false means nobody has been through the mark scheme.
+function mathsText(x) { return esc(x).replace(/√/g, '<span class="root">√</span>'); }   // this font's √ looks like a tick
+function beforeHTML(p) {
+  var a = p.before || []; if (!a.length) return '';
+  return '<div class="paper-before"><p><b>Before you start</b></p><ul>' + a.map(function (x) { return '<li>' + mathsText(x) + '</li>'; }).join('') + '</ul></div>';
+}
+function fixesHTML(p) {
+  var a = p.fixes || [], ask = ' If your answer doesn’t match and you’re sure of it, ask your teacher.';
+  if (p.checked === false) return '<p class="note paper-unchecked">We haven’t checked this mark scheme yet, so it may have mistakes.' + ask + '</p>';
+  if (!a.length && !p.slips) return p.checked ? '<p class="note">We’ve checked this mark scheme and found no mistakes.</p>' : '';
+  return '<details class="paper-fixes" data-fixes="' + esc(p.id) + '"' + (ui.fixes && ui.fixes[p.id] ? ' open' : '') + '><summary data-key="fx-' + esc(p.id) + '">Corrections <span class="note">Spoilers: open this after you’ve marked it</span></summary>' +
+    (a.length ? '<p>What to change in the mark scheme:</p><ul>' + a.map(function (x) { return '<li>' + mathsText(x) + '</li>'; }).join('') + '</ul>' : '') +
+    (p.slips ? '<p><b>Right answer, slip in the working:</b> ' + mathsText(p.slips) + '</p>' : '') +
+    '<p class="note">There may be others.' + ask + '</p></details>';
+}
 function paperHTML(p) {
   var tries = paperTries(p.id), open = ui.paper === p.id, locked = paperLocked(p);
   var meta = [p.calc === true ? 'Calculator' : p.calc === false ? 'No calculator' : '', p.minutes ? p.minutes + ' minutes' : '', p.grade ? 'graded 1 to ' + p.marks : p.marks ? p.marks + ' marks' : ''].filter(Boolean).join(' · ');
@@ -1492,9 +1509,9 @@ function paperHTML(p) {
     (meta ? '<p class="note">' + esc(meta) + (p.by ? ' · by ' + esc(p.by) : '') + '</p>' : (p.by ? '<p class="note">By ' + esc(p.by) + '</p>' : '')) +
     (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '') +
     (locked.length ? '<p class="note paper-locked">Includes ' + esc(joinNames(locked)) + ', which you haven’t been taught yet.</p>' : '') +
-    done + p3Met(p) +
+    done + p3Met(p) + beforeHTML(p) +
     '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') + paperLink(p.ms2, esc(p.ms2label || 'Second mark scheme')) +
-    '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' +
+    '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' + fixesHTML(p) +
     (open ? paperForm(p) : '') + '</li>';
 }
 function p3Met(p) {
@@ -1814,6 +1831,8 @@ document.addEventListener('input', function (e) {
 document.addEventListener('toggle', function (e) {
   var g = e.target.getAttribute && e.target.getAttribute('data-group');
   if (g) { ui.groups = ui.groups || {}; ui.groups[g] = e.target.open; }
+  var x = e.target.getAttribute && e.target.getAttribute('data-fixes');   // stays open when the page redraws
+  if (x) { ui.fixes = ui.fixes || {}; ui.fixes[x] = e.target.open; }
 }, true);
 document.addEventListener('submit', function (e) {
   var f = e.target, kind = f.getAttribute('data-form');
