@@ -5,7 +5,7 @@
 "locale": "en-NZ",
 "aiCourse": "Cambridge IGCSE Additional Mathematics (0606)",
 "aiExtra": "I use a scientific calculator, not a graphic display calculator. Say for each question whether it is a non-calculator (Paper 1) or calculator (Paper 2) question.",
-"settings": {"focusDays": {"topic-test": 21, "end-of-year": 35, "exam": 42}},
+"settings": {"focusDays": {"topic-test": 21, "end-of-year": 35, "mock": 14, "exam": 42}},
 "tiers": {"1": "Core", "2": "Standard", "3": "Extension"},
 "text": {"doOne": "Do at least one exam question for each skill, using the suggestions on its card, and tick every one you do. Each one links to the paper and mark scheme.", "otherPlaceholder": "e.g. textbook Ex 14B Q3, or an AI question", "paperLink": "Question paper", "practiceHeading": "Whole papers logged", "papersCard": "Choose a past 0606 paper or a Further Pure paper to do, or log one you’ve done. What went badly comes back in your sessions.", "paperSections": [{"name": "0606 past exam papers", "button": "0606 past papers", "note": "Real Cambridge papers from 2020 to 2024, from before the current syllabus, with their mark schemes."}, {"name": "Further Pure papers (not 0606)", "button": "Further Pure papers", "note": "Edexcel Further Pure Maths (4PM1), for extra practice. Not our course: skip anything on the sum and product of roots, sin(A + B) formulae, binomial expansions with a negative or fraction power, volumes of revolution, or sketching asymptotes."}]},
 "practiceTypes": ["Another past paper question", "A question I or my AI made", "Class work", "Homework", "Textbook", "Something else"],

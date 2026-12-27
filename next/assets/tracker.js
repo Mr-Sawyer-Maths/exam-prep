@@ -574,7 +574,7 @@ function whyText(it) {
     if (it.prev === 'again') return { t: 'Back from last time', c: 'again' };
     return { t: 'Back for review', c: 'soon' };
   }
-  if (it.why === 'test') { var ft = focusTest(), w = ft && ft.kind === 'exam' ? 'For your exams' : 'For your test'; return { t: s.n ? w : w + ', first time', c: '' }; }
+  if (it.why === 'test') { var ft = focusTest(), w = ft && ft.kind === 'exam' ? 'For your exams' : ft && ft.kind === 'mock' ? 'For your mocks' : 'For your test'; return { t: s.n ? w : w + ', first time', c: '' }; }
   if (it.why === 'early') return { t: 'Early review', c: '' };
   if (it.why === 'chosen') return { t: 'You added this', c: '' };
   if (it.why === 'mix') return { t: s.n ? 'Mixed in' : 'Mixed in, first time', c: '' };
@@ -1018,7 +1018,7 @@ function howItWorks() {
     '<li>Skills due for review fill the session first: ones you did poorly on (and ones just taught) before the rest, then the most overdue.</li>' +
     '<li>Every session keeps at least one slot for a skill from the queue, alternating between the skill at the front of the queue and one mixed in at random. The queue starts with ' + esc(CORE) + ' skills, and ' + esc(CORE) + ' skills are more likely to be mixed in.</li>' +
     '<li>Where possible, each skill in a session comes from a different topic.</li>' +
-    (myClass() ? '<li><b>Test focus:</b> it starts ' + Math.round(CFG.focusDays['topic-test'] / 7) + ' weeks before a class test and ' + Math.round(CFG.focusDays['end-of-year'] / 7) + ' weeks before the end-of-year test' + (CFG.focusDays.exam ? ', and ' + Math.round(CFG.focusDays.exam / 7) + ' weeks before your exams' : '') + '. Most cards then come from the test’s skills, starting with ones due and ones you’ve practised least, and “did decently” skills come back in ' + CFG.focusGap[0] + '–' + CFG.focusGap[1] + ' sessions. You can turn it off on this page.</li>' : '') +
+    (myClass() ? '<li><b>Test focus:</b> it starts ' + Math.round(CFG.focusDays['topic-test'] / 7) + ' weeks before a class test and ' + Math.round(CFG.focusDays['end-of-year'] / 7) + ' weeks before the end-of-year test' + (CFG.focusDays.mock ? ', ' + Math.round(CFG.focusDays.mock / 7) + ' weeks before your mocks' : '') + (CFG.focusDays.exam ? ', and ' + Math.round(CFG.focusDays.exam / 7) + ' weeks before your exams' : '') + '. Most cards then come from the test’s skills, starting with ones due and ones you’ve practised least, and “did decently” skills come back in ' + CFG.focusGap[0] + '–' + CFG.focusGap[1] + ' sessions. You can turn it off on this page.</li>' : '') +
     (P3Q.length ? '<li><b>Paper 3 questions:</b> one long question in place of two skills. ' + (p3From() ? 'From ' + esc(fmtShort(p3From() + 'T00:00:00')) + ', one is put in whenever your last two sessions didn’t have one, so about one session in three has one. ' : '') + 'You can always swap it back, or ask for one yourself. The two skills keep their place. ' + esc(TEXT.p3Held || '') + '</li>' : '') +
     '<li>Skills your class hasn’t been taught yet are switched off. Switch them on in <b>All skills</b> when your teacher says, one skill or a whole topic at a time, and they’ll come up over the next few sessions.</li>' +
     '<li><b>Switch all on</b> puts any skills you haven’t practised into your queue, ' + esc(CORE) + ' skills first. <b>Switch all off</b> keeps your progress, so nothing is lost.</li>' +
