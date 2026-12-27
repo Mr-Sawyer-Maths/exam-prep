@@ -379,6 +379,10 @@ form.banner.classform p { margin: 0 0 8px; }
 .paper-fixes > summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
 .paper-fixes > summary .note { font-weight: 400; }
 .paper-fixes > p { margin: 6px 0; }
+.answers { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 8px 0; }
+.answers dt { font-weight: 700; }
+.answers dd { margin: 0; overflow-wrap: anywhere; }
+.answers dd p { margin: 0 0 4px; }
 .root { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
 .paper .paper-unchecked { margin-top: 8px; }
 .paper-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }

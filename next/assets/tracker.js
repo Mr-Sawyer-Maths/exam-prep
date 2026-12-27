@@ -1333,7 +1333,7 @@ function render() {
    Whole papers (past exams and practice papers) that students choose, do on paper, mark themselves and log here:
    a score, and ticks for the questions that went badly. The main skill of each ticked question comes back
    as "did poorly", two skills a session. data: papers/<course id>.json, a list of
-   { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, before, fixes, slips, checked,
+   { id, group, title, by, paper, calc, minutes, marks, grade, qp, ms, ms2, ms2label, note, before, fixes, slips, checked, answers,
    questions: [{ q, marks, skills: [ids], all }] }.
    grade: true means the student logs a grade from 1 to marks. A question with all: true (a unit test
    section) brings back every skill listed, not just the first.
@@ -1415,7 +1415,7 @@ function p3HTML() {
     '<h3 id="p3-h" tabindex="-1" data-key="p3">' + esc(q.title) + '</h3><p class="can">' + esc(q.summary) + '</p>' +
     (again ? '<p class="note">You did this one on ' + esc(fmtShort(again)) + '. You’ve done every new question that’s open to you.</p>' : '') +
     (bl ? '<p class="paper-btns">' + bl + '</p>' : '<p>Ask your teacher for the paper and mark scheme.</p>') +
-    '<p class="note">' + (bl ? 'By ' + esc(q.by) + '. ' : '') + (q.calc === false ? '' : 'Calculator allowed.') + (q.note ? ' ' + esc(q.note) : '') + '</p>' + beforeHTML(q) + fixesHTML(q) +
+    '<p class="note">' + (bl ? 'By ' + esc(q.by) + '. ' : '') + (q.calc === false ? '' : 'Calculator allowed.') + (q.note ? ' ' + esc(q.note) : '') + '</p>' + beforeHTML(q) + fixesHTML(q) + answersHTML(q) +
     '<p class="note">Uses: ' + esc(p3Ticks(q).map(function (id) { return SK[id].name; }).join('; ')) + '.</p>' +
     '<p class="note">If you’re stuck on a “show that”, take its result as true and carry on: later parts often still work.</p>' +
     (x.done ? '' : '<p class="p3-swap"><button type="button" class="btn" data-action="p3next" data-key="p3next">Show me another</button> <button type="button" class="btn" data-action="p3undo" data-key="p3undo">' + (out.length ? 'Swap back to skills' : 'Remove') + '</button>' +
@@ -1496,6 +1496,16 @@ function fixesHTML(p) {
     (p.slips ? '<p><b>Right answer, slip in the working:</b> ' + mathsText(p.slips) + '</p>' : '') +
     '<p class="note">There may be others.' + ask + '</p></details>';
 }
+// Our own short answers, for a paper with no mark scheme: [{ q, a: [a line per part] }].
+function answersHTML(p) {
+  if (!p.answers || !p.answers.length) return '';
+  var id = 'ans-' + p.id;
+  return '<details class="paper-fixes" data-fixes="' + esc(id) + '"' + (ui.fixes && ui.fixes[id] ? ' open' : '') + '><summary data-key="' + esc(id) + '">Short answers <span class="note">Spoilers: open this after you’ve finished</span></summary>' +
+    '<p>We worked these out, as there’s no mark scheme. They leave out most of the working, so give yourself method marks where yours makes sense.</p>' +
+    '<dl class="answers">' + p.answers.map(function (x) {
+      return '<dt>Q' + esc(x.q) + '</dt><dd>' + x.a.map(function (l) { return '<p>' + mathsText(l) + '</p>'; }).join('') + '</dd>';
+    }).join('') + '</dl><p class="note">If your answer doesn’t match and you’re sure of it, ask your teacher.</p></details>';
+}
 function paperHTML(p) {
   var tries = paperTries(p.id), open = ui.paper === p.id, locked = paperLocked(p);
   var meta = [p.calc === true ? 'Calculator' : p.calc === false ? 'No calculator' : '', p.minutes ? p.minutes + ' minutes' : '', p.grade ? 'graded 1 to ' + p.marks : p.marks ? p.marks + ' marks' : ''].filter(Boolean).join(' · ');
@@ -1511,7 +1521,7 @@ function paperHTML(p) {
     (locked.length ? '<p class="note paper-locked">Includes ' + esc(joinNames(locked)) + ', which you haven’t been taught yet.</p>' : '') +
     done + p3Met(p) + beforeHTML(p) +
     '<p class="paper-btns">' + paperLink(p.qp, 'Paper') + paperLink(p.ms, 'Mark scheme') + paperLink(p.ms2, esc(p.ms2label || 'Second mark scheme')) +
-    '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' + fixesHTML(p) +
+    '<button type="button" class="btn' + (open ? '' : ' primary-line') + '" data-action="paperopen" data-id="' + esc(p.id) + '" aria-expanded="' + open + '" data-key="po-' + esc(p.id) + '">' + (open ? 'Close' : 'Log this paper') + '</button></p>' + fixesHTML(p) + answersHTML(p) +
     (open ? paperForm(p) : '') + '</li>';
 }
 function p3Met(p) {
